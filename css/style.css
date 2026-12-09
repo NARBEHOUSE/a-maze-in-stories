@@ -1,0 +1,541 @@
+/* NARBE A Maze In Stories (button, card and highlight styles from NARBE Space Explorer / Build n Ride)
+   The 3D walk fills the window; menus are cards over it. Buttons are chunky blocks with a darker lip.
+   The highlight is colour AND a thick band AND a lift - never colour alone, and it never crops
+   (lists keep room around their buttons; items lift, they never grow). */
+
+:root {
+    --ink: #ffffff;
+    --muted: #e9dcc0;
+    --card: rgba(16, 26, 44, 0.9);
+    --card-edge: rgba(240, 200, 110, 0.45);
+    --green: #2e9e4f; --green-lip: #1d6b35;
+    --red: #e2453c; --red-lip: #9c2620;
+    --blue: #2f6fd0; --blue-lip: #1f4a8f;
+    --plum: #7a4fc9; --plum-lip: #523390;
+    --teal: #1e9c8f; --teal-lip: #126b62;
+    --slate: #4a5568; --slate-lip: #2e3644;
+    --help: #e0662b; --help-lip: #9c4116;
+    --set: #2a3b58; --set-lip: #18233a;
+    --gold: #ffd84a;
+    --font: 'Baloo 2', 'Segoe UI Rounded', 'Arial Rounded MT Bold', 'Trebuchet MS', system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: #0b1220; }
+body {
+    font-family: var(--font);
+    color: var(--ink);
+    -webkit-user-select: none;
+    user-select: none;
+    touch-action: none;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+}
+[hidden] { display: none !important; }
+
+#nmm { position: fixed; inset: 0; background: radial-gradient(ellipse at 50% 30%, #1d3a5c, #0b1220 70%); }
+.nmm-stage { position: fixed; inset: 0; }
+.nmm-gl { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* ------------------------------------------------------------------ buttons */
+
+.nmm-btn {
+    font: inherit;
+    color: #fff;
+    border: 0;
+    cursor: pointer;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    min-height: 64px;
+    padding: 10px 22px;
+    border-radius: 20px;
+    font-size: clamp(22px, 2.6vw, 30px);
+    font-weight: 800;
+    line-height: 1.1;
+    text-shadow: 0 2px 0 rgba(0, 0, 0, 0.3);
+    background: var(--slate);
+    box-shadow: 0 6px 0 var(--slate-lip), 0 10px 20px rgba(0, 0, 0, 0.35);
+    transition: translate 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+.nmm-btn:active { translate: 0 3px; }
+.nmm-green { background: var(--green); box-shadow: 0 6px 0 var(--green-lip), 0 10px 20px rgba(0, 0, 0, 0.35); }
+.nmm-blue { background: var(--blue); box-shadow: 0 6px 0 var(--blue-lip), 0 10px 20px rgba(0, 0, 0, 0.35); }
+.nmm-plum { background: var(--plum); box-shadow: 0 6px 0 var(--plum-lip), 0 10px 20px rgba(0, 0, 0, 0.35); }
+.nmm-teal { background: var(--teal); box-shadow: 0 6px 0 var(--teal-lip), 0 10px 20px rgba(0, 0, 0, 0.35); }
+.nmm-slate { background: var(--slate); box-shadow: 0 6px 0 var(--slate-lip), 0 10px 20px rgba(0, 0, 0, 0.35); }
+.nmm-help { background: var(--help); box-shadow: 0 6px 0 var(--help-lip), 0 10px 20px rgba(0, 0, 0, 0.35); }
+.nmm-set { background: var(--set); box-shadow: 0 6px 0 var(--set-lip), 0 10px 20px rgba(0, 0, 0, 0.35); }
+/* (the confirmation box's Restart Maze / Start Over / Erase Progress) */
+.nmm-red { background: var(--red); box-shadow: 0 6px 0 var(--red-lip), 0 10px 20px rgba(0, 0, 0, 0.35); }
+
+.nmm-icon { width: 40px; height: 40px; flex: none; stroke: currentColor; stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+.nmm-need .nmm-icon { stroke-width: 5; }
+
+/* The highlight: colour + thick band + an ink ring outside it + a lift. */
+.nmm-focus {
+    outline: 7px solid var(--focus-color, #ffd700) !important;
+    outline-offset: 4px;
+    box-shadow: 0 0 0 12px var(--focus-ink, #1a1008), 0 12px 28px rgba(0, 0, 0, 0.5) !important;
+    translate: 0 -4px;
+    z-index: 2;
+}
+.nmm-focus-full {
+    background: var(--focus-color, #ffd700) !important;
+    color: var(--focus-ink, #1a1008) !important;
+    text-shadow: none !important;
+    outline: 7px solid var(--focus-color, #ffd700) !important;
+    outline-offset: 4px;
+    box-shadow: 0 0 0 12px var(--focus-ink, #1a1008), 0 12px 28px rgba(0, 0, 0, 0.5) !important;
+    translate: 0 -4px;
+    z-index: 2;
+}
+.nmm-focus-full .nmm-row-value { color: var(--focus-ink, #1a1008) !important; }
+
+/* ------------------------------------------------------------------ screens and cards */
+
+.nmm-screen {
+    position: fixed;
+    inset: 0;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+    background: radial-gradient(ellipse at center, rgba(4, 8, 18, 0.15), rgba(4, 8, 18, 0.6));
+    overflow: hidden;
+    z-index: 10;
+}
+.nmm-screen.show { display: flex; }
+
+.nmm-card {
+    position: relative;
+    width: min(820px, 94vw);
+    /* no max-height: the card grows with what is in it and fit() (ui.js) scales the whole card to the window */
+    display: flex;
+    flex-direction: column;
+    padding: 20px 26px 26px;
+    border-radius: 30px;
+    background: var(--card);
+    border: 3px solid var(--card-edge);
+    box-shadow: 0 30px 80px rgba(0, 2, 12, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.15);
+    animation: nmm-card-in 300ms cubic-bezier(.2, .9, .3, 1.2);
+    transform: scale(var(--card-scale, 1));
+    transform-origin: center center;
+}
+/* Two columns for long button lists (the main menu and Pause ran off the bottom of the screen). */
+.nmm-list.nmm-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 22px; }
+.nmm-list.nmm-grid2 .nmm-span2 { grid-column: 1 / -1; }
+.nmm-list.nmm-grid2 .nmm-btn { min-height: 60px; font-size: clamp(20px, 2.3vw, 27px); padding: 8px 14px; }
+.nmm-card-narrow { width: min(600px, 94vw); }
+@keyframes nmm-card-in { from { translate: 0 16px; opacity: 0; } to { translate: 0 0; opacity: 1; } }
+
+.nmm-title {
+    margin: 0 0 10px;
+    font-size: clamp(32px, 4.4vw, 48px);
+    font-weight: 800;
+    line-height: 1.05;
+    text-align: center;
+    color: var(--gold);
+    /* outline UNDER the letters: a text-shadow ring, never -webkit-text-stroke */
+    text-shadow: 0 2px 0 #3a2208, 2px 0 0 #3a2208, 0 -2px 0 #3a2208, -2px 0 0 #3a2208, 0 5px 0 rgba(0, 0, 0, 0.4);
+}
+.nmm-sub { margin: 0 0 14px; text-align: center; color: var(--muted); font-size: clamp(19px, 2.3vw, 25px); font-weight: 700; }
+
+/* Lists keep room around every button so the highlight's band and ring are never cropped. */
+.nmm-list { display: flex; flex-direction: column; gap: 22px; padding: 18px 22px 22px; }
+.nmm-row { justify-content: space-between; text-align: left; }
+.nmm-row-label { flex: 1; }
+.nmm-row-value { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 0.82em; text-align: right; }
+.nmm-swatch { width: 26px; height: 26px; border-radius: 50%; box-shadow: 0 0 0 3px #fff; }
+.nmm-confirm-text { color: var(--ink); line-height: 1.3; margin: 4px 8px 6px; }
+
+.nmm-settings {
+    display: flex; flex-direction: column; gap: 22px;
+    padding: 20px 24px 24px;
+    overflow-y: auto;
+    max-height: calc(94vh - 110px);
+}
+.nmm-settings .nmm-btn { flex: none; }
+
+.nmm-help-title { align-self: center; margin: 8px 0 14px; }
+.nmm-help-body { overflow-y: auto; max-height: 58vh; padding: 0 6px; font-size: clamp(19px, 2.2vw, 24px); line-height: 1.4; }
+.nmm-help-body p { margin: 0 0 12px; }
+.nmm-help-body b { color: var(--gold); }
+
+/* ------------------------------------------------------------------ study (the treasure map) */
+
+.nmm-study { flex-direction: column; justify-content: flex-start; gap: 8px; background: #0b1220; }
+.nmm-study-head { text-align: center; }
+.nmm-study-head .nmm-title { margin: 0; }
+.nmm-study-head .nmm-sub { margin: 0; }
+.nmm-map { width: min(96vw, 1100px); flex: 1; min-height: 0; border-radius: 22px; box-shadow: 0 0 0 4px #6b4a24, 0 18px 40px rgba(0, 0, 0, 0.5); }
+.nmm-map-peek { width: 100%; height: 56vh; flex: none; }
+.nmm-card-map { width: min(1000px, 96vw); }
+.nmm-study-caption {
+    min-height: 2.6em; max-width: min(96vw, 1100px);
+    text-align: center; font-size: clamp(20px, 2.4vw, 28px); font-weight: 700; line-height: 1.25;
+}
+
+/* ------------------------------------------------------------------ walk HUD */
+
+.nmm-hud { position: fixed; inset: 0; display: none; pointer-events: none; z-index: 5; }
+.nmm-hud.show { display: block; }
+.nmm-top {
+    position: absolute; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px;
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+}
+.nmm-chip {
+    padding: 8px 18px; border-radius: 999px;
+    background: rgba(10, 18, 32, 0.78); border: 2px solid var(--card-edge);
+    font-size: clamp(18px, 2vw, 24px); font-weight: 800;
+}
+.nmm-where { color: var(--gold); }
+/* The caption sits just above the buttons, whatever height they wrap to. */
+.nmm-bottom {
+    position: absolute; left: 0; right: 0; bottom: max(6px, env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; align-items: center; gap: 10px; pointer-events: none;
+}
+/* Compact, wide and see-through, so it covers as little of the scene as it can (a tall box hid the action, such as
+   the jester's animation): a long line wraps to two or three short rows, not five tall ones. */
+.nmm-caption {
+    max-width: min(1240px, 94vw); padding: 6px 18px; border-radius: 14px;
+    background: rgba(10, 18, 32, 0.62); border: 2px solid var(--card-edge);
+    font-size: clamp(17px, 1.7vw, 22px); line-height: 1.3; font-weight: 700; text-align: center;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+    display: none;
+}
+.nmm-caption.show { display: block; transition: opacity 0.5s ease; }
+.nmm-caption.show.fade { opacity: 0; }       /* (said and read, walking on: it fades off, js/ui.js capWatch) */
+.nmm-bar {
+    display: flex; gap: 22px; justify-content: center; align-items: stretch; flex-wrap: wrap;
+    padding: 18px 22px 22px;
+}
+.nmm-hud .nmm-bar { align-self: stretch; pointer-events: auto; display: none; }
+.nmm-hud .nmm-bar.show { display: flex; }
+.nmm-settings, .nmm-items, .nmm-help-body { touch-action: pan-y; }   /* lists still scroll by finger */
+.nmm-choice { min-width: 190px; min-height: 84px; font-size: clamp(24px, 2.8vw, 34px); position: relative; }
+/* At a fork: which way the view is looking down, with the same arrow and word as its button (it changes as the view
+   turns from one way to the next), and a "Looking" tag on that button. */
+.nmm-looking {
+    position: absolute; top: calc(max(12px, env(safe-area-inset-top)) + 70px); left: 50%; transform: translateX(-50%);
+    display: none; align-items: center; gap: 12px;
+    padding: 10px 28px; border-radius: 999px;
+    background: rgba(10, 18, 32, 0.84); border: 3px solid #7fd8ff; color: #e4f7ff;
+    font-size: clamp(24px, 3vw, 36px); font-weight: 900; white-space: nowrap;
+}
+.nmm-looking.show { display: flex; }
+.nmm-looking .nmm-icon { width: 1.25em; height: 1.25em; stroke-width: 11; }
+.nmm-choice.nmm-viewing::after {
+    content: 'Looking'; position: absolute; top: -15px; left: 50%; transform: translateX(-50%);
+    padding: 1px 12px; border-radius: 999px; background: #7fd8ff; color: #0a1220;
+    font-size: 16px; font-weight: 900; line-height: 1.5; pointer-events: none; white-space: nowrap;
+}
+.nmm-contrast .nmm-looking { background: #000; border: 4px solid #fff; color: #fff; }
+.nmm-contrast .nmm-choice.nmm-viewing::after { background: #fff; color: #000; }
+.nmm-choice-small { min-width: 130px; }
+.nmm-study-bar .nmm-choice { min-height: 72px; }
+
+.nmm-scan-status { position: absolute; top: 10px; right: 14px; z-index: 3; }
+.nmm-hud .nmm-scan-status { top: max(78px, env(safe-area-inset-top)); left: 50%; right: auto; translate: -50% 0; }
+.nmm-study .nmm-scan-status { top: 12px; right: 16px; }
+
+/* ------------------------------------------------------------------ result */
+
+.nmm-result-lines { text-align: center; font-size: clamp(21px, 2.4vw, 27px); font-weight: 700; }
+.nmm-result-lines p { margin: 4px 0; }
+
+/* ------------------------------------------------------------------ title backdrop, adventures */
+
+.nmm-backdrop {
+    position: fixed; inset: 0; display: none; z-index: 1;
+    background: #0b1220 center / cover no-repeat;
+    animation: nmm-drift 40s ease-in-out infinite alternate;
+}
+.nmm-backdrop.show { display: block; }
+/* (the moving main menu: the 3D view drifting through a place shows through, under the soft dark edge; js/render/life.js.
+   The title picture dissolves away over it, still drifting, never cut; then the soft edge fades back in) */
+.nmm-backdrop { transition: opacity 0.6s ease; }
+.nmm-backdrop.nmm-dissolve { opacity: 0; transition: opacity 1.4s ease; }
+.nmm-backdrop.nmm-live { background-image: none !important; background-color: transparent; animation: none; }
+.nmm-backdrop::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(4, 8, 18, 0) 30%, rgba(4, 8, 18, 0.55)); }
+@keyframes nmm-drift { from { background-position: 45% 40%; transform: scale(1.04); } to { background-position: 55% 60%; transform: scale(1.1); } }
+
+.nmm-card-menu { background: rgba(16, 26, 44, 0.78); }
+.nmm-logo { font-size: clamp(38px, 5.4vw, 60px); letter-spacing: 0.5px; }
+.nmm-card-wide { width: min(1180px, 96vw); }
+.nmm-list-row { flex-direction: row; justify-content: center; }
+
+.nmm-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 26px; padding: 18px 22px 8px; }
+.nmm-tile {
+    flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 8px;
+    padding: 12px 12px 16px; min-height: 0; border-radius: 24px;
+    background: #22324e; box-shadow: 0 6px 0 #121c30, 0 12px 24px rgba(0, 0, 0, 0.4);
+}
+.nmm-tile-pic { width: 100%; aspect-ratio: 3 / 2; border-radius: 16px; background: #0b1220 center / cover no-repeat; box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.15); }
+.nmm-tile-name { font-size: clamp(22px, 2.4vw, 30px); color: var(--gold); text-align: center; }
+.nmm-tile-info { font-size: clamp(15px, 1.6vw, 19px); color: var(--muted); text-align: center; font-weight: 700; line-height: 1.2; min-height: 2.4em; }
+
+/* An adventure's journey: its world map with the place you are in ringed (there is no list of mazes). */
+.nmm-journey-map {
+    display: block; width: 100%; height: min(46vh, 470px); margin: 2px 0 6px;
+    border-radius: 20px; box-shadow: 0 0 0 4px rgba(255, 248, 220, 0.85), 0 18px 40px rgba(0, 0, 0, 0.5);
+}
+.nmm-journey-info { margin: 6px 0 0; text-align: center; font-size: clamp(18px, 2vw, 23px); font-weight: 700; }
+.nmm-contrast .nmm-journey-map { box-shadow: 0 0 0 4px #fff; }
+
+/* ------------------------------------------------------------------ the bag, things changing hands */
+
+/* The bag: what you carry, pictures only, in the top corner, kept minimal. */
+.nmm-bag {
+    margin-left: auto; display: flex; gap: 6px; align-items: center;
+    padding: 5px 10px; border-radius: 18px;
+    background: rgba(10, 18, 32, 0.72); border: 2px solid var(--card-edge);
+}
+.nmm-bag-item { position: relative; width: 54px; height: 54px; display: flex; align-items: center; justify-content: center; }
+.nmm-bag-pic { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.55)); }
+.nmm-pic-word { display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 800; text-align: center; line-height: 1; }
+/* how many you have (three gold coins), on the corner of the picture */
+.nmm-count {
+    position: absolute; right: -6px; bottom: -6px; min-width: 24px; height: 24px; padding: 0 5px; box-sizing: border-box;
+    border-radius: 12px; background: var(--gold); color: #2a1a04; font-size: 15px; font-weight: 900; line-height: 24px;
+    text-align: center; box-shadow: 0 2px 3px rgba(0, 0, 0, 0.5); pointer-events: none;
+}
+/* something you know (the door code): a speech bubble with its name, never a picture */
+.nmm-pic-info { position: relative; padding: 4px 6px; box-sizing: border-box; border-radius: 12px; background: #fff8dc; color: #2a1a04; box-shadow: 0 2px 3px rgba(0, 0, 0, 0.45); }
+.nmm-pic-info::after { content: ''; position: absolute; left: 10px; bottom: -7px; border: 7px solid transparent; border-top-color: #fff8dc; border-bottom: 0; }
+.nmm-bag-pic.nmm-pic-info { height: 82%; font-size: 12px; }
+/* a thing just got arrives as its flying picture lands */
+.nmm-bag-new { animation: nmm-bag-pop 520ms ease-out 0.95s both; }
+@keyframes nmm-bag-pop { from { opacity: 0; transform: scale(0.3); } 70% { opacity: 1; transform: scale(1.2); } to { opacity: 1; transform: scale(1); } }
+.nmm-fly {
+    position: absolute; left: 0; top: 0; width: 120px; height: 120px; object-fit: contain;
+    pointer-events: none; z-index: 6; opacity: 0; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, 0.55));
+}
+/* a key used on a gate: its picture out of the bag, greyed, with a tick and "Used" (js/ui.js itemFly 'used') */
+.nmm-fly-used { display: flex; flex-direction: column; align-items: center; justify-content: center; height: auto; filter: none; }
+.nmm-fly-used img { width: 100%; height: 96px; object-fit: contain; filter: grayscale(1) brightness(0.8) drop-shadow(0 6px 8px rgba(0, 0, 0, 0.5)); }
+.nmm-used-tick {
+    position: absolute; top: 2px; right: 6px; width: 40px; height: 40px; border-radius: 50%;
+    background: #2e9d4a; color: #fff; font-size: 28px; font-weight: 900; line-height: 40px; text-align: center;
+    box-shadow: 0 0 0 3px #fff;
+}
+.nmm-used-word {
+    margin-top: 2px; padding: 2px 12px; border-radius: 12px; background: rgba(10, 18, 32, 0.88); color: #fff;
+    font-size: 20px; font-weight: 800;
+}
+/* a character's own words in the caption, apart from the narration (js/ui.js caption) */
+.nmm-caption p { margin: 0; }
+.nmm-caption p + p { margin-top: 3px; }
+.nmm-cap-voice { color: #ffe9a8; }
+.nmm-cap-who { font-weight: 900; color: #fff; }
+.nmm-cap-words::before { content: '\201C'; }
+.nmm-cap-words::after { content: '\201D'; }
+.nmm-contrast .nmm-cap-voice { color: #ffff00; }
+.nmm-contrast .nmm-used-word { background: #000; border: 2px solid #fff; }
+/* through a door into the maze next to it */
+.nmm-fade { position: fixed; inset: 0; z-index: 40; background: #000; opacity: 0; pointer-events: none; transition: opacity 400ms ease; }
+.nmm-fade.show { opacity: 1; }
+/* "Press again to skip": Auto Scan, one press while a story or briefing is read (js/main.js readHolding) */
+.nmm-skip-hint {
+    position: fixed; left: 50%; top: max(14px, 3vh); translate: -50% 0; z-index: 30;
+    max-width: min(900px, 92vw); padding: 12px 26px; border-radius: 20px;
+    background: rgba(10, 18, 32, 0.88); border: 2px solid var(--card-edge);
+    font-size: clamp(21px, 2.4vw, 28px); font-weight: 700; text-align: center;
+    pointer-events: none; opacity: 0; transition: opacity 200ms ease;
+}
+.nmm-skip-hint.show { opacity: 1; }
+/* out through a way out (or back through the way in) into the light: warm white, not black */
+.nmm-fade.light { background: radial-gradient(circle at 50% 45%, #fffaf0 0%, #ffe9c2 55%, #f3cf98 100%); }
+.nmm-fade.light.portal { background: radial-gradient(circle at 50% 45%, #f6ffff 0%, #c4f6ee 55%, #8fdbe6 100%); }
+.nmm-contrast .nmm-fade.light { background: #000; }
+.nmm-calm .nmm-bag-new { animation: none; }
+.nmm-calm .nmm-fade { transition-duration: 600ms; }
+.nmm-contrast .nmm-bag { background: #000; border: 4px solid #fff; }
+.nmm-contrast .nmm-count { background: #ffe600; color: #000; box-shadow: none; }
+.nmm-contrast .nmm-pic-info { background: #000; color: #fff; border: 3px solid #fff; box-shadow: none; }
+.nmm-contrast .nmm-pic-info::after { border-top-color: #fff; }
+
+/* ------------------------------------------------------------------ Pause > Items */
+
+.nmm-items {
+    display: flex; flex-direction: column; gap: 20px; padding: 18px 22px 20px;
+    overflow-y: auto; max-height: calc(94vh - 230px);
+}
+.nmm-item { flex: none; justify-content: flex-start; gap: 18px; padding: 10px 20px; text-align: left; }
+.nmm-item-picbox { position: relative; flex: none; display: flex; }
+.nmm-item-pic { width: 76px; height: 76px; flex: none; object-fit: contain; filter: drop-shadow(0 3px 3px rgba(0, 0, 0, 0.5)); }
+.nmm-item-pic.nmm-pic-word { font-size: 15px; }
+.nmm-item-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nmm-item-where { font-size: 0.7em; color: #ffe9a8; }
+.nmm-item-use { font-size: 0.64em; font-weight: 600; line-height: 1.25; }
+.nmm-item-find .nmm-item-pic { filter: grayscale(1) brightness(0.75); opacity: 0.6; }
+.nmm-item-given .nmm-item-pic { opacity: 0.55; }
+.nmm-contrast .nmm-item-where { color: #fff; }
+
+/* ------------------------------------------------------------------ story pages */
+
+/* ------------------------------------------------------------------ briefing (before each maze) */
+.nmm-brief { justify-content: flex-start; gap: 8px; padding-top: max(10px, env(safe-area-inset-top)); }
+.nmm-brief-map {
+    position: relative; flex: 1 1 auto; min-height: 120px; width: min(92vw, 960px); margin: 0 auto;
+    border-radius: 20px; box-shadow: 0 0 0 4px rgba(255, 248, 220, 0.85), 0 18px 40px rgba(0, 0, 0, 0.5);
+}
+.nmm-brief .nmm-brief-art { position: relative; left: auto; top: auto; translate: none; flex: 1 1 auto; min-height: 0; max-height: 42vh; max-width: 70vw; margin: 0 auto; object-fit: contain; }
+.nmm-brief .nmm-story-box { margin-bottom: 4px; }
+.nmm-brief-goal { margin: 8px 0 0; font-size: clamp(20px, 2.2vw, 28px); font-weight: 800; color: var(--gold); text-align: center; }
+.nmm-brief-info { margin: 6px 0 0; font-size: clamp(16px, 1.7vw, 21px); font-weight: 600; text-align: center; opacity: 0.92; }
+.nmm-contrast .nmm-brief-map { box-shadow: 0 0 0 4px #fff; }
+@media (max-height: 640px) {
+    .nmm-brief-map { min-height: 90px; }
+    .nmm-brief-goal { font-size: 18px; margin-top: 4px; }
+    .nmm-brief-info { font-size: 14px; margin-top: 3px; }
+}
+
+
+.nmm-story { flex-direction: column; justify-content: flex-end; padding: 0; background: #000; }
+.nmm-story-bg { position: absolute; inset: 0; background: center / cover no-repeat; filter: blur(5px) brightness(0.62) saturate(1.1); transform: scale(1.05); }
+.nmm-story-scene .nmm-story-bg { filter: none; transform: none; animation: nmm-kenburns 30s ease-in-out infinite alternate; }
+@keyframes nmm-kenburns { from { transform: scale(1.02); } to { transform: scale(1.09) translate(-1%, -1%); } }
+.nmm-story-goal { position: absolute; left: 50%; top: 9vh; translate: -50% 0; max-height: 46vh; max-width: 60vw; filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.55)); animation: nmm-float 4s ease-in-out infinite alternate; }
+@keyframes nmm-float { from { translate: -50% 0; } to { translate: -50% -10px; } }
+.nmm-story-box {
+    position: relative; margin: 0 auto 12px; width: min(1100px, 94vw); padding: 16px 28px 18px; border-radius: 26px;
+    background: rgba(12, 18, 34, 0.84); border: 3px solid var(--card-edge);
+}
+.nmm-story-title { margin: 0 0 6px; font-size: clamp(26px, 3vw, 36px); color: var(--gold); text-align: center; }
+.nmm-story-text { margin: 0; font-size: clamp(21px, 2.4vw, 29px); font-weight: 700; line-height: 1.35; text-align: center; }
+.nmm-story-bar { position: relative; }
+
+/* ------------------------------------------------------------------ Simple High Contrast */
+
+.nmm-contrast, .nmm-contrast .nmm-study { background: #000 !important; }
+.nmm-contrast .nmm-card, .nmm-contrast .nmm-chip, .nmm-contrast .nmm-caption { background: #000; border: 4px solid #fff; box-shadow: none; }
+.nmm-contrast .nmm-btn:not(.nmm-focus-full) { background: #000 !important; color: #fff; border: 4px solid #fff; box-shadow: none; text-shadow: none; }
+.nmm-contrast .nmm-title, .nmm-contrast .nmm-where { color: #fff; text-shadow: none; }
+.nmm-contrast .nmm-sub, .nmm-contrast .nmm-row-value { color: #fff; }
+.nmm-contrast .nmm-map { box-shadow: 0 0 0 4px #fff; }
+
+@media (max-height: 640px) {
+    .nmm-btn { min-height: 56px; }
+    .nmm-list, .nmm-settings { gap: 18px; }
+    .nmm-choice { min-height: 70px; }
+}
+.nmm-contrast .nmm-backdrop, .nmm-contrast .nmm-story-bg { display: none; }
+.nmm-calm .nmm-backdrop, .nmm-calm .nmm-story-bg, .nmm-calm .nmm-story-goal { animation: none; }
+.nmm-contrast .nmm-story-box { background: #000; border: 4px solid #fff; }
+.nmm-contrast .nmm-tile-pic { filter: none; }
+/* Pictures of things glow white on the black, as in the maze */
+.nmm-contrast img.nmm-bag-pic, .nmm-contrast .nmm-item:not(.nmm-item-find) img.nmm-item-pic, .nmm-contrast img.nmm-fly, .nmm-contrast .nmm-story-goal { filter: drop-shadow(0 0 2px #fff) drop-shadow(0 0 6px rgba(255, 255, 255, 0.8)); }
+
+@media (max-width: 820px) {
+    /* Adventure tiles: one under another, the picture beside the name (three stacked 3:2 pictures ran off phones). */
+    .nmm-tiles { grid-template-columns: 1fr; gap: 16px; }
+    .nmm-tile { display: grid; grid-template-columns: 42% 1fr; grid-template-rows: auto auto; column-gap: 14px; row-gap: 2px; align-items: center; padding: 10px; }
+    .nmm-tile-pic { grid-row: 1 / 3; width: 100%; }
+    .nmm-tile-name { align-self: end; text-align: left; }
+    .nmm-tile-info { align-self: start; text-align: left; min-height: 0; }
+}
+
+/* ------------------------------------------------------------------ phones (buttons must not fall off the edges) */
+
+/* Phone, upright: smaller type, buttons share the width instead of each wanting 190 px (one per row covered half
+   the 3D view), the turn buttons in one row with Peek and Pause under them. */
+@media (max-width: 600px) {
+    .nmm-card { width: 96vw; padding: 14px 10px 14px; border-radius: 22px; }
+    .nmm-btn { font-size: 19px; min-height: 54px; padding: 8px 12px; gap: 8px; border-radius: 16px; }
+    .nmm-icon { width: 28px; height: 28px; }
+    .nmm-title { font-size: 28px; }
+    .nmm-logo { font-size: 32px; }
+    .nmm-sub { font-size: 16px; margin-bottom: 8px; }
+    .nmm-list { gap: 16px; padding: 14px 14px 16px; }
+    .nmm-list.nmm-grid2 { gap: 16px 14px; }
+    .nmm-list.nmm-grid2 .nmm-btn { font-size: 17px; min-height: 52px; padding: 6px 8px; }
+    .nmm-list-row { flex-wrap: wrap; }
+    .nmm-settings { gap: 16px; padding: 14px 14px 16px; }
+    .nmm-row-value { font-size: 0.78em; }
+    .nmm-tiles { padding: 12px 14px 4px; }
+    .nmm-tile-name { font-size: 21px; }
+    .nmm-tile-info { font-size: 14px; }
+    .nmm-journey-map { height: 34vh; }
+    .nmm-items { gap: 14px; padding: 12px 12px 14px; }
+    .nmm-item { gap: 10px; padding: 8px 10px; }
+    .nmm-item-pic { width: 52px; height: 52px; }
+    .nmm-bag { padding: 3px 6px; gap: 4px; }
+    .nmm-bag-item { width: 34px; height: 34px; }
+    .nmm-count { min-width: 18px; height: 18px; line-height: 18px; font-size: 12px; right: -5px; bottom: -5px; padding: 0 3px; }
+    .nmm-bag-pic.nmm-pic-word { font-size: 9px; }
+    .nmm-fly { width: 84px; height: 84px; }
+
+    .nmm-top { gap: 6px; left: 8px; right: 8px; }
+    .nmm-chip { font-size: 14px; padding: 4px 10px; }
+    .nmm-hud .nmm-scan-status { top: max(64px, env(safe-area-inset-top)); }
+    .nmm-caption { font-size: 16px; padding: 5px 12px; max-width: 96vw; }
+    .nmm-bar { gap: 10px; padding: 10px 10px 12px; }
+    /* arrow above the word: "Straight" with its arrow beside it needs ~121 px, a third of a phone is ~116 */
+    .nmm-choice { min-width: 0; flex: 1 1 21%; flex-direction: column; gap: 2px; min-height: 58px; font-size: 17px; padding: 6px 4px; }
+    .nmm-choice-small { flex: 1 1 40%; min-height: 50px; }
+    .nmm-choice .nmm-icon { width: 26px; height: 26px; }
+
+    .nmm-study { gap: 4px; padding-left: 6px; padding-right: 6px; }
+    .nmm-study-head .nmm-title { font-size: 24px; }
+    .nmm-study-head .nmm-sub { font-size: 14px; }
+    .nmm-map { width: 100%; border-radius: 14px; }
+    .nmm-study-caption { font-size: 16px; min-height: 2.6em; }
+    .nmm-study-bar .nmm-choice { flex: 1 1 40%; min-height: 50px; font-size: 17px; }
+
+    .nmm-story-box { width: 96vw; padding: 10px 14px 12px; border-radius: 18px; margin-bottom: 6px; }
+    .nmm-story-title { font-size: 22px; }
+    .nmm-story-text { font-size: 17px; }
+    .nmm-story-bar .nmm-choice { flex: 1 1 40%; min-height: 52px; font-size: 18px; }
+
+    .nmm-result-lines { font-size: 18px; }
+    .nmm-map-peek { height: 48vh; }
+}
+
+/* Phone on its side (short): every bar in one row, slimmer buttons, three adventure tiles side by side. */
+@media (max-height: 500px) {
+    .nmm-btn { font-size: 18px; min-height: 46px; padding: 6px 12px; }
+    .nmm-icon { width: 26px; height: 26px; }
+    .nmm-title { font-size: 26px; margin-bottom: 4px; }
+    .nmm-logo { font-size: 30px; }
+    .nmm-sub { font-size: 15px; margin-bottom: 4px; }
+    .nmm-list { gap: 14px; padding: 12px 16px 14px; }
+    .nmm-list.nmm-grid2 .nmm-btn { min-height: 44px; font-size: 16px; }
+    .nmm-tiles { grid-template-columns: repeat(3, 1fr); gap: 14px; padding: 10px 14px 4px; }
+    .nmm-tile { display: flex; flex-direction: column; align-items: stretch; padding: 8px; }
+    .nmm-tile-pic { width: 100%; }
+    .nmm-tile-name, .nmm-tile-info { text-align: center; }
+    .nmm-journey-map { height: 38vh; }
+    .nmm-item-pic { width: 48px; height: 48px; }
+    .nmm-bag { padding: 2px 6px; gap: 4px; }
+    .nmm-bag-item { width: 30px; height: 30px; }
+
+    .nmm-top { gap: 6px; top: max(6px, env(safe-area-inset-top)); }
+    .nmm-chip { font-size: 14px; padding: 3px 10px; }
+    .nmm-hud .nmm-scan-status { top: max(44px, env(safe-area-inset-top)); }
+    .nmm-bottom { gap: 6px; }
+    .nmm-caption { font-size: 15px; padding: 4px 12px; }
+    .nmm-bar { gap: 10px; padding: 6px 12px 8px; flex-wrap: nowrap; }
+    .nmm-choice { min-width: 0; flex: 1 1 0; max-width: 230px; min-height: 48px; font-size: 18px; padding: 4px 8px; }
+    .nmm-choice .nmm-icon { width: 24px; height: 24px; }
+
+    .nmm-study { gap: 2px; padding-top: 4px; padding-bottom: 4px; }
+    .nmm-study-head .nmm-title { font-size: 20px; }
+    .nmm-study-head .nmm-sub { display: none; }
+    .nmm-study-caption { font-size: 15px; min-height: 2.4em; }
+    .nmm-study-bar .nmm-choice { min-height: 42px; font-size: 16px; }
+
+    .nmm-story-box { padding: 8px 16px 10px; margin-bottom: 4px; }
+    .nmm-story-title { font-size: 20px; margin-bottom: 2px; }
+    .nmm-story-text { font-size: 16px; line-height: 1.25; }
+    .nmm-story-bar .nmm-choice { min-height: 44px; }
+
+    .nmm-map-peek { height: 52vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .nmm-card { animation: none; }
+    .nmm-btn { transition: none; }
+    .nmm-backdrop, .nmm-story-bg, .nmm-story-goal, .nmm-bag-new { animation: none; }
+}

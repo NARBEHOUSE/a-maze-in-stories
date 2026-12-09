@@ -1,0 +1,50 @@
+# Publish NARBE A Maze In Stories to https://narbehouse.github.io/a-maze-in-stories/ on every push to main.
+# The repo holds only what the game loads (index.html, css, js, data, assets, vendor), with its README, license and
+# credits.
+name: Publish to GitHub Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: a-maze-in-stories-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            index.html
+            css
+            js
+            data
+            assets
+            vendor
+            LICENSE.md
+            CREDITS.md
+          sparse-checkout-cone-mode: false
+      - name: Collect the files the game loads
+        run: |
+          mkdir _site
+          cp -r index.html css js data assets vendor LICENSE.md CREDITS.md _site/
+          touch _site/.nojekyll
+          du -sh _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
