@@ -89,7 +89,8 @@ NMM.Decorator = (function () {
      * object (the maze is not changed). The same maze + theme + options always give the same dressing.
      *
      * level.stops (with an errand), in step order: { step, kind: 'end', x, y, who } (a dead end, where that person
-     * lives), { step, kind: 'sight', x, y (the path cell beside it), at } (a stall you walk past), or one per thing
+     * lives), { step, kind: 'room', x, y (the path cell at its doorway), who, room } (that person stands in a walk-in
+     * room: a `who` step with a `room`), { step, kind: 'sight', x, y (the path cell beside it), at } (a stall you walk past), or one per thing
      * lying about: { step, kind: 'find', x, y (a corridor cell), k (which of them: 0, 1, 2 ... nearest the start
      * first), find (the thing), near (the landmark nearest it, or null) }. A step whose place could not be found has no
      * stop (tests/maze.test.cjs checks every campaign stage has them all). level.keeper: who stands in the way out (the
@@ -311,9 +312,10 @@ NMM.Decorator = (function () {
         for (const j of level.junctions) for (const x of j.exits) if (x.kind === 'treasure') x.prize = area.treasure.name;
 
         // (an errand's stalls first, so they stand on the way; and a room down a side way for each of its things lying
-        // about, all but one of several: placeStops)
+        // about, all but one of several, and for each person standing in a walk-in room: placeStops)
+        const inRooms = errand ? new Set(errand.steps.filter(s => s.who && s.room).map(s => s.who)).size : 0;
         placeSights(level, theme, area, r, cells, opts.avoid ? new Set(opts.avoid) : null, errand ? errand.steps.map(s => s.at).filter(Boolean) : [],
-            errand ? errand.steps.filter(s => s.find).reduce((t, s) => t + roomsFor(s.count || 1), 0) : 0);
+            errand ? errand.steps.filter(s => s.find).reduce((t, s) => t + roomsFor(s.count || 1), 0) + inRooms : 0);
         // (the same for a berth's open water and what a cannon or a crane looks out over, which can reach behind a dead
         // end placed before them: js/render/kit.js groundOf keeps it open)
         const seaOpen = new Set();
@@ -325,8 +327,26 @@ NMM.Decorator = (function () {
             for (let t = 1; t <= 2; t++) for (let u = -1; u <= 1; u++) seaOpen.add(key(s.x + G.DX[s.dir] * t + px * u, s.y + G.DY[s.dir] * t + py * u));
         }
         for (const e of level.ends) if (e.kind === 'deadend' && seaOpen.has(backOf(e)) && !openHome(e.gag)) e.gag = gags.find(openHome) || e.gag;
-        if (errand) placeStops(level, errand, r, deepK, e => seaK.has(backOf(e)) || seaOpen.has(backOf(e)), openHome, cells);
+        if (errand) placeStops(level, errand, r, deepK, e => seaK.has(backOf(e)) || seaOpen.has(backOf(e)), openHome, cells, theme, area);
         return level;
+    }
+
+    /**
+     * A thing kept in a walk-in room, or someone standing in one (data/errands.js a find or who step's `room`,
+     * data/rooms.js): the room down a side way
+     * picked for it becomes that room. It is picked as ever (the dice are thrown the same, so nothing else in the maze
+     * moves) and then renamed; a scene of that name standing elsewhere in the maze takes the picked one's name in its
+     * place. Only between two rooms (the same building round them), neither a stall nor one already holding a thing.
+     */
+    function nameRoom(level, sg, id, theme, area, used, stalls) {
+        if (sg.id === id || !theme || settingOf(theme, area, sg.id) !== 'room' || settingOf(theme, area, id) !== 'room') return;
+        const other = level.sights.find(q => q !== sg && q.id === id);
+        if (other && (used.has(id) || stalls.has(id))) return;
+        if (other) {
+            other.id = sg.id;
+            for (const seg of level.segments) seg.sights = seg.sights.map(x => (x === id ? sg.id : x));
+        }
+        sg.id = id;
     }
 
     /** How many of an errand's `n` things lying about lie in rooms down side ways (the rest on a side way's floor): one
@@ -349,7 +369,7 @@ NMM.Decorator = (function () {
      * (where a keeper stands), or on a dead end (someone lives there). The landmark nearest each (`near`) is what
      * people say it lies near.
      */
-    function placeStops(level, errand, r, deepK, openBehind, openHome, cells) {
+    function placeStops(level, errand, r, deepK, openBehind, openHome, cells, theme, area) {
         const startK = key(level.start.x, level.start.y), exitK = key(level.exit.x, level.exit.y);
         const A = G.analyse(cells, startK, exitK);
         const far = new Map();
@@ -444,6 +464,8 @@ NMM.Decorator = (function () {
                     const left = k < roomsFor(n) ? rooms.filter(sg => !usedRoom.has(sg.id)) : [];
                     if (left.length) {
                         const sg = r.pick(left);
+                        // (a thing kept in a walk-in room, data/errands.js `room`: the room picked becomes that one)
+                        if (s.room && !k) nameRoom(level, sg, s.room, theme, area, usedRoom, stalls);
                         usedRoom.add(sg.id);
                         spots.push({ x: sg.hx, y: sg.hy, room: sg.id });
                         continue;
@@ -465,7 +487,18 @@ NMM.Decorator = (function () {
             }
             if (s.who) {
                 const prev = level.stops.find(p => p.who === s.who);
-                if (prev) { level.stops.push({ step: i, kind: 'end', x: prev.x, y: prev.y, who: s.who }); chosen.push(key(prev.x, prev.y)); return; }
+                if (prev) { level.stops.push(Object.assign({}, prev, { step: i })); if (prev.kind === 'end') chosen.push(key(prev.x, prev.y)); return; }
+                // (someone standing in a walk-in room, data/errands.js `room`: a room down a side way, picked as a thing's
+                // is and renamed that room; with none left that can be, they are at home at a dead end as ever)
+                if (s.room) {
+                    const left = rooms.filter(sg => !usedRoom.has(sg.id));
+                    const sg = left.length ? r.pick(left) : null;
+                    if (sg) {
+                        nameRoom(level, sg, s.room, theme, area, usedRoom, stalls);
+                        usedRoom.add(sg.id);
+                        if (sg.id === s.room) { level.stops.push({ step: i, kind: 'room', x: sg.hx, y: sg.hy, who: s.who, room: sg.id }); return; }
+                    }
+                }
                 const fits = e => !taken.has(e) && (!openBehind(e) || openHome(s.who));
                 let e = !chosen.length ? ends.find(x => deepK.has(key(x.x, x.y)) && fits(x)) : null;
                 if (!e) {

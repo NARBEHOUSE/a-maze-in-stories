@@ -123,7 +123,10 @@ NMM.Themes.castle = {
         wizard:     { setting: 'room', room: 'study', floor: 'carpet', name: "wizard's desk",   phrase: "past the wizard's desk",     sound: 'sight_bubble', look: 'a wizard\'s desk with bubbling bottles, a quill, an open spellbook (no text) and a crystal' },
         crystalball:{ setting: 'room', room: 'study', floor: 'carpet', name: 'crystal ball',    phrase: 'past the crystal ball',      sound: 'sight_shimmer', look: 'a glowing crystal ball on a little claw stand with purple swirls inside' },
         orrery:     { setting: 'room', room: 'study', floor: 'floorboards', name: 'star globe',      phrase: 'past the star globe',        sound: null,           look: 'a brass orrery of planets on rings with a little glowing sun' },
-        moonwindow: { setting: 'room', room: 'study', floor: 'flagstones', name: 'star chart',      phrase: 'past the star chart',        sound: null,           support: 'wall', cords: 2, look: 'a big framed star chart of stars and planets (no writing)' }
+        moonwindow: { setting: 'room', room: 'study', floor: 'flagstones', name: 'star chart',      phrase: 'past the star chart',        sound: null,           support: 'wall', cords: 2, look: 'a big framed star chart of stars and planets (no writing)' },
+        // (a walk-in room, data/rooms.js: the dusty old kitchen a teapot was left in; on no place's list, it is the room
+        // js/maze/decorator.js names for that thing. Its iron range is built in 3D: range)
+        kitchen:    { setting: 'room', room: 'kitchen', floor: 'flagstones', name: 'old kitchen',  phrase: 'past the old kitchen',       sound: 'sight_clank',  support: 'range', look: 'an old black iron kitchen range with a big copper pot and a dented kettle on top, its oven door a little open, a few cobwebs' }
     },
 
     props: {

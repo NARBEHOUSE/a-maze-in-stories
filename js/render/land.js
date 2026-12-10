@@ -450,9 +450,14 @@ NMM.Land = (function () {
             draw: (K, P, x, y, z, R, s) => {
                 const yaw = Math.floor(R() * 4) * Math.PI / 2 + (R() - 0.5) * 0.3, hx = (0.7 + R() * 0.5) * s, hz = 0.38 * s, c = Math.cos(yaw), sn = Math.sin(yaw);
                 K.box(P.soil, x, z, y - 0.05, y + 0.12, hx, hz, yaw);
-                const n = 7 + Math.floor(R() * 6);
+                const n = 7 + Math.floor(R() * 6), heads = [];
                 for (let i = 0; i < n; i++) {
-                    const u = (R() * 2 - 1) * hx * 0.85, v = (R() * 2 - 1) * hz * 0.7, fx = x + c * u - sn * v, fz = z + sn * u + c * v, fy = y + 0.2 + R() * 0.25, fr = 0.07 + R() * 0.05;
+                    const u = (R() * 2 - 1) * hx * 0.85, v = (R() * 2 - 1) * hz * 0.7, fx = x + c * u - sn * v, fz = z + sn * u + c * v, fy0 = y + 0.2 + R() * 0.25, fr = 0.07 + R() * 0.05;
+                    // (a head over another within a few millimetres of its height lifted just clear of it: as high, the two showed
+                    // through each other)
+                    let fy = fy0;
+                    for (let k = 0; k < heads.length; k++) { const h = heads[k]; if (Math.abs(h[2] - fy) < 0.005 && Math.hypot(h[0] - fx, h[1] - fz) < h[3] + fr) { fy = h[2] + 0.006; k = -1; } }
+                    heads.push([fx, fz, fy, fr]);
                     K.blade(P.stem, [[fx, y + 0.1, fz], [fx, fy, fz]], [0.03, 0.02], [c, sn], 0.8);
                     const fp = P.blooms[Math.floor(R() * P.blooms.length)], b = R() * TAU;
                     K.flat(fp, [0, 1, 2, 3, 4].map(k => [fx + Math.cos(b + k / 5 * TAU) * fr, fy, fz + Math.sin(b + k / 5 * TAU) * fr]), [0, 1, 0]);
@@ -793,7 +798,9 @@ NMM.Land = (function () {
             const Pq = r === 0 ? hull : P.hullLow;
             const q = [pts[i][r][sd], pts[i + 1][r][sd], pts[i + 1][r + 1][sd], pts[i][r + 1][sd]];
             const mx = (q[0][0] + q[1][0]) / 2 - x, mz = (q[0][2] + q[1][2]) / 2 - z;
-            K.flat(Pq, q, [mx, 0.2, mz], 0.95);
+            // (fanned from its corner toward the stern: from the bow's, at the stem both sides drew the same sliver, in
+            // stripes)
+            K.flat(Pq, [q[1], q[2], q[3], q[0]], [mx, 0.2, mz], 0.95);
         }
         const tp = pts[S.length - 1];
         K.flat(P.hullLow, [tp[0][0], tp[0][1], tp[1][1], tp[2][0], tp[1][0]], [ca, 0, sa], 0.9);

@@ -17,6 +17,10 @@
  *     (from straight ahead, by the right); choosing it then walks on from there. Peek and Pause are not ways to look
  *     down: with them highlighted the look round carries on from where the view is (at another stop, back ahead).
  *   - Auto Scan: the moving highlight never touches the view; the slow look round just carries on.
+ *   - Facing what was chosen (face / release; a walk-in room's walls): a choice made without a highlight turning the
+ *     view first (a click, a touch, Auto Scan) turns the view to face it, and it holds there while what was chosen is
+ *     said. With two switches it holds until another way is highlighted; with Auto Scan until the scan moves on to
+ *     the ways again (release), then the look round carries on from there.
  *   - Choosing: fold() hands the walker the view's turn (it turns on from where the view looks) and resets to ahead.
  *   - Paused, peeking, in a menu: the game stops calling update(), so the view holds still.
  *   - Beside a room with something on its floor to pick up (peer / unpeer): the walk stops at its doorway, the view
@@ -56,6 +60,7 @@ NMM.Look = (function () {
         let move = null;            // { from, to, t, dur }
         let hold = 0;               // seconds still to hold
         let peer = null;            // looking into a room beside the path: { back } (back: turning back ahead); null: not
+        let held = false;           // facing what was chosen (face), until another way is highlighted or release()
 
         function go(to, pace) {
             const d = Math.abs(to - offset);
@@ -92,6 +97,7 @@ NMM.Look = (function () {
         /** At a stop (a fork: its open ways; another stop: none). */
         function stopAt(turns, isAuto) {
             peer = null;
+            held = false;
             ways = (turns || []).filter(t => ANGLE[t] != null);
             auto = !!isAuto;
             aim = null;
@@ -110,7 +116,7 @@ NMM.Look = (function () {
             /** Stopped at a dead end, the way in or the way out: no look round, but Turn around can still be aimed. */
             atStop: function (isAuto) { stopAt([], isAuto); },
             /** Not at a stop any more (walking on): the view settles straight ahead. */
-            leave: function () { ways = null; aim = null; move = null; peer = null; },
+            leave: function () { ways = null; aim = null; move = null; peer = null; held = false; },
             /**
              * Stopped beside a room on the walk (js/game/walker.js pauseAt): turn the view to `a` (radians from the way
              * you face, + right: the room's doorway) and tip it down to see what lies on its floor, from `from` (where
@@ -124,6 +130,10 @@ NMM.Look = (function () {
             /** The highlighted choice changed ('left' | 'straight' | 'right' | 'back' | null ...). */
             highlight: function (turn) {
                 if (ways === null || auto) return;
+                // (what was chosen stays faced while nothing, or it again, is highlighted; another way highlighted turns
+                // to that one)
+                if (held && (turn == null || ANGLE[turn] === aim)) return;
+                held = false;
                 const a = turn === 'back' ? (isBack(aim) ? aim : offset >= 0 ? BACK : -BACK)
                     : ways.indexOf(turn) >= 0 ? ANGLE[turn] : null;
                 if (a === aim) return;
@@ -131,8 +141,22 @@ NMM.Look = (function () {
                 if (aim == null) carryOn();
                 else go(aim, AIM_PACE);
             },
+            /** Chosen without a highlight turning to it first (a click, a touch, Auto Scan): turn to face way `turn`
+             *  and hold there (Auto Scan too), until another way is highlighted or release(). */
+            face: function (turn) {
+                if (ways === null || ANGLE[turn] == null) return;
+                held = true;
+                aim = ANGLE[turn];
+                go(aim, AIM_PACE);
+            },
+            /** Stop holding what was chosen (Auto Scan: the scan has moved on to another way, `turn`; none given: at
+             *  once): look round from there. */
+            release: function (turn) {
+                if (!held || (turn != null && (turn === 'back' ? isBack(aim) : ANGLE[turn] === aim))) return;
+                held = false; aim = null; carryOn();
+            },
             /** A way was chosen: hand over the view's turn (the walker turns on from there) and look ahead again. */
-            fold: function () { const o = offset; offset = 0; ways = null; aim = null; move = null; peer = null; return o; },
+            fold: function () { const o = offset; offset = 0; ways = null; aim = null; move = null; peer = null; held = false; return o; },
             update: function (dt) {
                 if (peer) {
                     if (move) {
@@ -172,9 +196,9 @@ NMM.Look = (function () {
             get settled() { const f = facingWay(); return !!f && !move && Math.abs((f === 'back' ? aim : ANGLE[f]) - offset) < 0.05; },
             /** Turn around is highlighted: the view is turned (or turning) right round. */
             get back() { return ways !== null && isBack(aim); },
-            /** 'idle' (looking round, or holding ahead at another stop), 'aim' (holding a highlighted way) or 'off'
-             *  (walking). */
-            get mode() { return peer ? 'peer' : ways === null ? 'off' : aim != null ? 'aim' : 'idle'; }
+            /** 'idle' (looking round, or holding ahead at another stop), 'aim' (holding a highlighted way), 'face'
+             *  (holding what was chosen) or 'off' (walking). */
+            get mode() { return peer ? 'peer' : ways === null ? 'off' : held ? 'face' : aim != null ? 'aim' : 'idle'; }
         };
     }
 

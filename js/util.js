@@ -2,7 +2,7 @@
  * NARBE A Maze In Stories - seeded randomness and small helpers.
  *
  * Every maze comes from a seed, so nothing has to be stored: the same seed
- * always builds the same maze (Daily Maze and Campaign depend on this).
+ * always builds the same maze (every adventure's mazes depend on this).
  * Headless (no DOM, no THREE): also runs in Node for the tests.
  */
 
@@ -59,7 +59,7 @@ NMM.Util = (function () {
         return next;
     }
 
-    /** Today's date as YYYY-MM-DD in the player's own time zone (the Daily Maze seed). */
+    /** Today's date as YYYY-MM-DD in the player's own time zone (a default seed for the dev tools). */
     function today(d) {
         d = d || new Date();
         const p = n => (n < 10 ? '0' : '') + n;

@@ -9,7 +9,7 @@
  *   landmarks - one looping sound at a junction; `family` marks look-alike sounds
  *   gags      - who you bump into at a dead end, and what they say
  *   sights    - travel scenes in niches along the way ("past the fishing boats")
- *   areas     - the five places (2 campaign levels each); Free Play picks one per maze
+ *   areas     - the five places (2 mazes each in the adventure)
  *
  * Plain data in a script (not fetched JSON) so the game also runs from file://.
  */

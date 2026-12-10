@@ -478,8 +478,8 @@ NMM.Kit = (function () {
         // (the way in from the place's first maze, and the archway on into its second, stay open archways)
         if (E.start && !(lv.campaign && lv.campaign.part === 2) && !(kit.start === 'open' && lv.startOpen)) out.start = fit(E.start, lv.start, (lv.start.heading + 2) % 4);
         if (E.exit && !(lv.exitInfo && lv.exitInfo.arch)) out.exit = fit(E.exit, lv.exit, exitDir(lv));
-        // (one island, one shore: a landing beach and cliffs down to the same sea never both, kit.island. Free Play's
-        // jungle lands you on its beach, and its old stone gate stands against the far wall)
+        // (one island, one shore: a landing beach and cliffs down to the same sea never both, kit.island: the jungle
+        // lands you on its beach, and its old stone gate stands against the far wall)
         if (out.start === 'beach' && out.exit === 'cliff') out.exit = END_KINDS.cliff.else;
         return out;
     }
@@ -704,6 +704,9 @@ NMM.Kit = (function () {
         // arrive (else the wall beside the corner), at their real size, from the corner along it. P.at(u, v, y): u metres
         // along the wall from the square's middle toward the landmark's corner, v out from the wall's line. Ribs, windows
         // and paintings keep off that stretch of wall, and a lamp on the wall goes on another.
+        // (the galley hearth's stone top: a little over a kerb as high as it; level with it, the two tops showed through
+        // each other)
+        const hearthTop = y0 + (kit.trim && Math.abs((kit.trim.h || 0) - 0.22) < 0.015 ? kit.trim.h + 0.02 : 0.22);
         const lmPlans = new Map();      // fork id -> { m, j, lm, k, h, side; on a wall: ws, f, face, at, u, v, W, ph, pw, foot }
         const mountFaces = new Set();   // the wall faces they stand against
         const lmArt = id => (th.landmarks[id] && th.landmarks[id].art) || 'lm-' + id;
@@ -735,7 +738,7 @@ NMM.Kit = (function () {
                 // (a brick hearth 1.6 m wide; the stew pot over its fire, on the hearth stone)
                 ph = Math.min(realH(j.landmark), 1.15); pw = ph * artAspect(j.landmark);
                 if (pw > 1.3) { ph *= 1.3 / pw; pw = 1.3; }
-                W = 1.6; v = 0.38; foot = y0 + 0.22;
+                W = 1.6; v = 0.38; foot = hearthTop;
             } else if (m === 'shelf') {
                 // (a plank on brackets at 1.9 m, the owl perched on it)
                 ph = 0.85; pw = ph * artAspect(j.landmark);
@@ -939,6 +942,16 @@ NMM.Kit = (function () {
             // (u across the room, + to the right as you look in; v into it: -2 the line between the path and the room)
             rooms.push({ cell: c, k: key(c.x, c.y), s: s, d: d, px: px, pz: pz, cx: cx, cz: cz, P: (u, v) => [cx + px * u + DX[d] * v, cz + pz * u + DY[d] * v] });
         }
+        // Walk-in rooms (data/rooms.js, by the scene whose doorway leads in): the room seen through the doorway is the
+        // room you walk into, built from the same data (js/render/room.js furnish, below): its walls, floor and ceiling
+        // in its own textures, its own kind of lamp, and on its walls what is there as it is now (api.walkin). Not the
+        // kit's ribs, beams, skirting or cornice there: the room has its own.
+        const walkDefs = (NMM.Room && NMM.Room.furnish && NMM.Rooms && NMM.Rooms[tid]) || {};
+        for (const R of rooms) {
+            R.walkin = walkDefs[R.s.id] || null;
+            R.light = R.walkin ? ((R.walkin.look || {}).lamp === 'panel' ? 'panel' : 'lantern') : RM.light;
+        }
+        const walkinAt = new Map(rooms.filter(R => R.walkin).map(R => [R.k, R.walkin]));
 
         // --- lamps (placed first: everything is lit by them) ---------------------------------------------------
         const lampSpots = [];
@@ -1041,10 +1054,10 @@ NMM.Kit = (function () {
         // Each room its own lamp: a light panel or a lantern in its ceiling, or a torch or candle on its side wall.
         for (const R of rooms) {
             let l;
-            if (RM.light === 'sconce') {
+            if (R.light === 'sconce') {
                 const w = R.P(2 - R.cell.c, -0.45), at = R.P(2 - R.cell.c - wallGap, -0.45);
                 l = { x: at[0], z: at[1], y: y0 + LAMP_Y.sconce, wall: { wx: w[0], wz: w[1], nx: -R.px, nz: -R.pz } };
-            } else l = { x: R.cx, z: R.cz, y: y0 + roomH - (RM.light === 'panel' ? 0.3 : 0.95), along: 'x', size: 0.7 };
+            } else l = { x: R.cx, z: R.cz, y: y0 + roomH - (R.light === 'panel' ? 0.3 : 0.95), along: 'x', size: 0.7 };
             R.lamp = Object.assign(l, { kind: 'room', cell: R.k, room: true, cells: reachOf(R.cell.x, R.cell.y) });
             lamps.push(R.lamp);
         }
@@ -1093,6 +1106,9 @@ NMM.Kit = (function () {
             for (const [k, v] of NMM.Decorator.surfaceMap(beyond.level)) { const [x, y] = k.split(',').map(Number); if (!surfaceAt.has(key(x + beyond.dx, y + beyond.dy))) surfaceAt.set(key(x + beyond.dx, y + beyond.dy), v); }
         }
         function floorOf(k, c) {
+            // (a walk-in room's own floor, tiled as inside)
+            const wf = walkinAt.has(k) && (walkinAt.get(k).look || {}).floor;
+            if (wf && !contrast && api.tex(wf)) return { m: mat(wf, PLAIN.floor), tile: 2 };
             // (a room's or a yard's own floor: sights[id].floor)
             const sg = c.scene && c.sight && th.sights && th.sights[c.sight.id];
             if (sg && sg.floor && !contrast && api.tex(tid + '/floor-' + sg.floor)) return { m: mat(tid + '/floor-' + sg.floor, PLAIN.floor), tile: kit.floor.surfaceTile || 2 };
@@ -1111,7 +1127,7 @@ NMM.Kit = (function () {
                 // A berth has water for a floor: the harbour below (seen through), or its own pool.
                 if (c.berth) { if (seaY == null) slab(r, berthY, 1, berthM, 2, k, sh.faces, [0.6, 1.0], false, sh.rects); }
                 else slab(r, y0, 1, fl.m, fl.tile, k, sh.faces, [0.45, 1.1], false, sh.rects);
-                if (ceilM) slab(r, y0 + H, -1, ceilM, ceil.tile || 2, k, sh.faces, [0.55, 0.9], ceilRough > 0, sh.rects);
+                if (ceilM && !walkinAt.has(k)) slab(r, y0 + H, -1, ceilM, ceil.tile || 2, k, sh.faces, [0.55, 0.9], ceilRough > 0, sh.rects);
             }
         }
 
@@ -1201,6 +1217,11 @@ NMM.Kit = (function () {
         // hall; its rail and the skirting stay white lines)
         const dadoM = dado ? mat(dado.mat, contrast ? PLAIN.wall : PLAIN.trim, 'wall') : null;
         const roomWallM = RM.wall ? mat(RM.wall, PLAIN.wall, 'room') : null;
+        // (a walk-in room's walls in its own texture, tiled as inside: js/render/room.js shell)
+        const walkWallM = new Map();
+        for (const [k, def] of walkinAt) { const w = (def.look || {}).wall; if (w) walkWallM.set(k, [mat(w, PLAIN.wall, 'room'), tid === 'space' ? 3.2 : 2.2]); }
+        /** A room's own walls (a walk-in room's, or every room's: kit.room.wall): [material, tile], or null. */
+        const ownWall = k => walkWallM.get(k) || (roomWallM && cells.get(k).scene === 'room' ? [roomWallM, RM.wallTile || wt] : null);
         const placedOverlooks = [];
         const seen = !!GR || (overlooks.size && OV.kind === 'rail') || exitStyle === 'open' || startOpen;
         // (the harbour's quay walls are quay stone, its sheds' walls the place's own; in high contrast black like every
@@ -1228,7 +1249,7 @@ NMM.Kit = (function () {
         const faceKind = new Map(), facesAtPt = new Map();
         for (const sh of shapes.values()) for (const f of sh.faces) for (const q of [[f[0], f[1]], [f[2], f[3]]]) { const pk = ptKey(q[0], q[1]); if (!facesAtPt.has(pk)) facesAtPt.set(pk, []); facesAtPt.get(pk).push(f); }
         if (endsM || mixM) for (const [k, sh] of shapes) {
-            if (roomWallM && cells.get(k).scene === 'room') continue;
+            if (ownWall(k)) continue;
             for (const f of sh.faces) {
                 const [ax, az, bx, bz, nx, nz] = f, len = Math.hypot(bx - ax, bz - az);
                 if (len < 1e-3) continue;
@@ -1245,7 +1266,8 @@ NMM.Kit = (function () {
             if (HB && cells.get(k).berth) continue;     // (the harbour's berths: open water, no basin walls)
             const ov = overlookOf(k, f);
             const foot = cells.get(k).berth ? Math.min(wallFoot, berthY - 0.03) : wallFoot;
-            if (roomWallM && cells.get(k).scene === 'room') { wallFrom(f, k, roomWallM, foot, y0 + H, RM.wallTile || wt, false); continue; }
+            const own = ownWall(k);
+            if (own) { wallFrom(f, k, own[0], foot, y0 + H, own[1], false); continue; }
             const [WM, WT] = wallOf(f);
             if (ov) {
                 placedOverlooks.push(Object.assign({ face: f, kind: OV.kind }, ov));
@@ -1274,6 +1296,9 @@ NMM.Kit = (function () {
                 [[x0, yb, z1], [x1, yb, z1], [x1, yb, z0], [x0, yb, z0], [0, 1, 0], 'top']
             ];
             if (opts.bottom) quads.push([[x0, ya, z0], [x1, ya, z0], [x1, ya, z1], [x0, ya, z1], [0, -1, 0], 'top']);
+            // opts.back [nx, nz]: the side lying flat against a wall, left out (never seen, and it fought with the wall
+            // where a low wall is seen from behind)
+            if (opts.back) for (let i = 0; i < 4; i++) if (quads[i][4][0] === opts.back[0] && quads[i][4][2] === opts.back[1]) { quads.splice(i, 1); break; }
             // opts.local: one whole texture per face (a crate side), not laid on by world position.
             const ox = opts.local ? x0 : 0, oz = opts.local ? z0 : 0;
             for (const q of quads) {
@@ -1304,10 +1329,11 @@ NMM.Kit = (function () {
             }
         }
         /**
-         * A cone from a base circle (centre b, radius r) to a tip t, any direction. `cols` [base, tip] makes it
-         * glow in its own colours (a flame); otherwise it is lit.
+         * A cone from a base circle (centre b, radius r) to a tip t, any direction, facing outward. `cols` [base, tip]
+         * makes it glow in its own colours (a flame); otherwise it is lit. `both`: a shell seen from inside too (a dish,
+         * a roof from under it, an engine bell), its inside drawn as well.
          */
-        function cone(m, b, t, r, segs, ck, cols) {
+        function cone(m, b, t, r, segs, ck, cols, both) {
             const ax = t[0] - b[0], ay = t[1] - b[1], az = t[2] - b[2], al = Math.hypot(ax, ay, az) || 1;
             const A = [ax / al, ay / al, az / al];
             const ref = Math.abs(A[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
@@ -1324,7 +1350,19 @@ NMM.Kit = (function () {
                 baseI.push(m.b.vert(px, py, pz, k / segs, 0, cols ? cols[0] : litOr(px, py, pz, n[0] / nl, n[1] / nl, n[2] / nl, ck, 0.75)));
                 tipI.push(m.b.vert(t[0], t[1], t[2], k / segs, 1, cols ? cols[1] : litOr(t[0], t[1], t[2], n[0] / nl, n[1] / nl, n[2] / nl, ck, 1)));
             }
-            for (let k = 0; k < segs; k++) { m.b.tri(baseI[k], tipI[k], baseI[k + 1]); m.b.tri(baseI[k + 1], tipI[k], tipI[k + 1]); }
+            for (let k = 0; k < segs; k++) { m.b.tri(baseI[k], baseI[k + 1], tipI[k]); m.b.tri(baseI[k + 1], tipI[k + 1], tipI[k]); }
+            if (!both) return;
+            // (its inside: the same points, lit as facing in)
+            const inB = [], inT = [];
+            for (let k = 0; k <= segs; k++) {
+                const a = k / segs * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+                const dx = U[0] * ca + V[0] * sa, dy = U[1] * ca + V[1] * sa, dz = U[2] * ca + V[2] * sa;
+                const n = [-dx - A[0] * slope, -dy - A[1] * slope, -dz - A[2] * slope], nl = Math.hypot(n[0], n[1], n[2]);
+                const px = b[0] + dx * r, py = b[1] + dy * r, pz = b[2] + dz * r;
+                inB.push(m.b.vert(px, py, pz, k / segs, 0, cols ? cols[0] : litOr(px, py, pz, n[0] / nl, n[1] / nl, n[2] / nl, ck, 0.6)));
+                inT.push(m.b.vert(t[0], t[1], t[2], k / segs, 1, cols ? cols[1] : litOr(t[0], t[1], t[2], n[0] / nl, n[1] / nl, n[2] / nl, ck, 0.8)));
+            }
+            for (let k = 0; k < segs; k++) { m.b.tri(inB[k], inT[k], inB[k + 1]); m.b.tri(inB[k + 1], inT[k], inT[k + 1]); }
         }
         /** A lumpy sphere (squashed by sy), lit; or glowing when `flat`. */
         function sphere(m, cx, cy, cz, r, ck, tile, sy, flat) {
@@ -1346,36 +1384,56 @@ NMM.Kit = (function () {
             }
         }
         /** A strip along the foot (or any height) of a wall face, `d` deep, a little longer at both ends. */
-        function strip(m, f, ya, yb, d, tile, ck) {
+        function strip(m, f, ya, yb, d, tile, ck, stops) {
             const [ax, az, bx, bz, nx, nz] = f, len = Math.hypot(bx - ax, bz - az);
             if (len < 0.05) return;
             const ux = (bx - ax) / len, uz = (bz - az) / len;
-            const pax = ax - ux * d, paz = az - uz * d, pbx = bx + ux * d, pbz = bz + uz * d;
+            // (stops: the ends where it stops square, a shed's kerb against a path's wall: see the kerbs below)
+            const ea = stops && stops.has(ptKey(ax, az)) ? 0 : stripEnd(ax, az, nx, nz, -ux, -uz, d);
+            const eb = stops && stops.has(ptKey(bx, bz)) ? 0 : stripEnd(bx, bz, nx, nz, ux, uz, d);
+            const pax = ax - ux * ea, paz = az - uz * ea, pbx = bx + ux * eb, pbz = bz + uz * eb;
             const qx = nx * d, qz = nz * d;
             box(m, Math.min(pax, pbx, pax + qx, pbx + qx), ya, Math.min(paz, pbz, paz + qz, pbz + qz),
-                Math.max(pax, pbx, pax + qx, pbx + qx), yb, Math.max(paz, pbz, paz + qz, pbz + qz), tile, ck);
+                Math.max(pax, pbx, pax + qx, pbx + qx), yb, Math.max(paz, pbz, paz + qz, pbz + qz), tile, ck, { back: [-nx, -nz] });
+        }
+        /**
+         * How far a strip runs on past the end of its wall at (x, z) ((ox, oz) along the wall past it): each corner's
+         * square is closed by one strip only, the one along x (on past an outside corner; short of an inside corner,
+         * where the other runs into the corner), and a strip meets the next along a straight wall end to end. Two strips
+         * in the same place fought over which was drawn, so their stripes shimmered as you moved. A free end (no
+         * other wall there) closes round its end.
+         */
+        function stripEnd(x, z, nx, nz, ox, oz, d) {
+            const E = endType(x, z, nx, nz, ox, oz), alongX = nz !== 0;
+            if (E.type === 'cont') return 0;
+            // (where the walls are seen from both sides, the one that runs into the corner stops 5 mm short of the other wall:
+            // to it, its end lay in that wall's back, and the two showed through each other)
+            if (E.type === 'concave') return alongX ? -d : seen ? -0.005 : 0;
+            if (E.type === 'convex') return alongX ? d : 0;
+            return (endsAt.get(ptKey(x, z)) || []).length <= 1 || alongX ? d : 0;
         }
         /** A rib up a wall face at position p along it. */
         function rib(m, f, p, w, rd, ya, yb, tile, ck) {
             const [ax, az, bx, bz, nx, nz] = f, alongX = Math.abs(bx - ax) > Math.abs(bz - az);
-            if (alongX) box(m, p - w, ya, Math.min(az, az + nz * rd), p + w, yb, Math.max(az, az + nz * rd), tile, ck);
-            else box(m, Math.min(ax, ax + nx * rd), ya, p - w, Math.max(ax, ax + nx * rd), yb, p + w, tile, ck);
+            if (alongX) box(m, p - w, ya, Math.min(az, az + nz * rd), p + w, yb, Math.max(az, az + nz * rd), tile, ck, { back: [-nx, -nz] });
+            else box(m, Math.min(ax, ax + nx * rd), ya, p - w, Math.max(ax, ax + nx * rd), yb, p + w, tile, ck, { back: [-nx, -nz] });
         }
 
         // Kerbs (outdoors) or skirting (indoors) along the foot of every wall, so outside corners close. (Not on rock.)
-        if (kit.trim && !rough) {
-            const tm = mat(kit.trim.mat, PLAIN.trim);
-            for (const [k, sh] of shapes) for (const f of sh.faces) strip(tm, f, y0 - 0.02, y0 + kit.trim.h, kit.trim.d, kit.trim.tile || 1, k);
-        }
+        // (built once the sheds' walls are known as well, below: a shed's kerb and a path's meet at their corners
+        // without both filling the corner, where they fought over which was drawn)
+        const kerbs = [];               // [face, foot, cell, a shed's]
+        if (kit.trim && !rough) for (const [k, sh] of shapes) if (!walkinAt.has(k)) for (const f of sh.faces) kerbs.push([f, y0 - 0.02, k, false]);
         // Panelling: a rail along its top.
         if (dado && dado.rail) {
             const rm = mat(dado.rail, PLAIN.trim);
-            for (const [k, sh] of shapes) for (const f of sh.faces) if (!(OV && OV.kind === 'rail' && overlookOf(k, f))) strip(rm, f, y0 + dado.h - 0.04, y0 + dado.h + 0.05, 0.05, 1, k);
+            for (const [k, sh] of shapes) for (const f of sh.faces) if (!ownWall(k) && !(OV && OV.kind === 'rail' && overlookOf(k, f))) strip(rm, f, y0 + dado.h - 0.04, y0 + dado.h + 0.05, 0.05, 1, k);
         }
         // Ribs up the walls (ship's ribs, shelf uprights, station frames, mine props, pilasters).
         if (kit.ribs) {
             const rm = mat(kit.ribs.mat, PLAIN.trim), e = kit.ribs.every, w = kit.ribs.w / 2, rd = kit.ribs.d;
             for (const [k, sh] of shapes) {
+                if (walkinAt.has(k)) continue;
                 for (const f of sh.faces) {
                     if (overlookOf(k, f) || faceKind.has(f)) continue;      // (not on panelling: kit.wall.ends / mix)
                     const [ax, az, bx, bz] = f, len = Math.hypot(bx - ax, bz - az);
@@ -1398,7 +1456,7 @@ NMM.Kit = (function () {
         if (kit.posts && !rough && !hedge) {
             const pm = mat(kit.posts.mat, PLAIN.trim), pw = (kit.posts.w || 0.18) / 2, done = new Set();
             for (const [k, sh] of shapes) for (const f of sh.faces) {
-                if (roomWallM && cells.get(k).scene === 'room') continue;
+                if (ownWall(k)) continue;
                 const [ax, az, bx, bz, nx, nz] = f, len = Math.hypot(bx - ax, bz - az);
                 if (len < 1e-3) continue;
                 const tx = (bx - ax) / len, tz = (bz - az) / len;
@@ -1415,7 +1473,7 @@ NMM.Kit = (function () {
         }
         if (kit.cornice && !rough && !hedge) {
             const cm = mat(kit.cornice.mat, PLAIN.trim), ch = kit.cornice.h || 0.16, cd = kit.cornice.d || 0.07;
-            for (const [k, sh] of shapes) for (const f of sh.faces) if (!(roomWallM && cells.get(k).scene === 'room')) strip(cm, f, y0 + H - ch, y0 + H + 0.02, cd, kit.cornice.tile || 1, k);
+            for (const [k, sh] of shapes) for (const f of sh.faces) if (!ownWall(k)) strip(cm, f, y0 + H - ch, y0 + H + 0.02, cd, kit.cornice.tile || 1, k);
         }
         // Beams across the ceiling (or across the top of an open trench: mine props), every `every` metres.
         if (kit.beams) {
@@ -1425,21 +1483,32 @@ NMM.Kit = (function () {
             const rests = (k, sh, x, z) => sh.faces.some(f => !overlookOf(k, f) && (f[4] === 0
                 ? Math.abs(f[1] - z) < 0.06 && x >= Math.min(f[0], f[2]) - 0.01 && x <= Math.max(f[0], f[2]) + 0.01
                 : Math.abs(f[0] - x) < 0.06 && z >= Math.min(f[1], f[3]) - 0.01 && z <= Math.max(f[1], f[3]) + 0.01));
+            const under = [];          // the beams under a ceiling: [across x, at, from, to, cell]
             for (const [k, sh] of shapes) {
+                if (walkinAt.has(k)) continue;
                 for (const r of sh.rects) {
                     const [x0, z0, x1, z1] = r, wide = x1 - x0 >= z1 - z0;
                     if (!ceil) {
-                        for (let p = Math.ceil((x0 + 0.3) / e) * e; p <= x1 - 0.3; p += e) if (rests(k, sh, p, z0) && rests(k, sh, p, z1)) box(bm, p - w, y0 + H - bh, z0 - 0.02, p + w, y0 + H, z1 + 0.02, kit.beams.tile || 1, k, { bottom: true });
-                        for (let p = Math.ceil((z0 + 0.3) / e) * e; p <= z1 - 0.3; p += e) if (rests(k, sh, x0, p) && rests(k, sh, x1, p)) box(bm, x0 - 0.02, y0 + H - bh, p - w, x1 + 0.02, y0 + H, p + w, kit.beams.tile || 1, k, { bottom: true });
+                        // (a hair wider than the props up the walls they rest on: as wide, their sides were one, in stripes)
+                        const wo = w + 0.01;
+                        for (let p = Math.ceil((x0 + 0.3) / e) * e; p <= x1 - 0.3; p += e) if (rests(k, sh, p, z0) && rests(k, sh, p, z1)) box(bm, p - wo, y0 + H - bh, z0 - 0.02, p + wo, y0 + H, z1 + 0.02, kit.beams.tile || 1, k, { bottom: true });
+                        for (let p = Math.ceil((z0 + 0.3) / e) * e; p <= z1 - 0.3; p += e) if (rests(k, sh, x0, p) && rests(k, sh, x1, p)) box(bm, x0 - 0.02, y0 + H - bh, p - wo, x1 + 0.02, y0 + H, p + wo, kit.beams.tile || 1, k, { bottom: true });
                         continue;
                     }
-                    // Beams run across the short way, spaced along the long way.
-                    const lo = wide ? x0 : z0, hi = wide ? x1 : z1;
-                    for (let p = Math.ceil((lo + 0.3) / e) * e; p <= hi - 0.3; p += e) {
-                        if (wide) box(bm, p - w, y0 + H - bh, z0 - 0.02, p + w, y0 + H, z1 + 0.02, kit.beams.tile || 1, k, { bottom: true });
-                        else box(bm, x0 - 0.02, y0 + H - bh, p - w, x1 + 0.02, y0 + H, p + w, kit.beams.tile || 1, k, { bottom: true });
-                    }
+                    // Beams run across the short way, spaced along the long way. (A light panel in the ceiling is in the
+                    // middle of its square: there the beams go either side of it, half a spacing on, not across it.)
+                    const lo = wide ? x0 : z0, hi = wide ? x1 : z1, ph = lampKind === 'panel' ? e / 2 : 0;
+                    for (let p = Math.ceil((lo + 0.3 - ph) / e) * e + ph; p <= hi - 0.3; p += e) under.push(wide ? [true, p, z0, z1, k] : [false, p, x0, x1, k]);
                 }
+            }
+            // (each 2 cm on into the wall at its ends; where another runs on from it in line, in the next part of the floor or
+            // the next cell, only to the edge: run on past it, the two lapped and their sides were one, in stripes)
+            const at = (b, c) => (b[0] ? 1 : 0) + ',' + b[1].toFixed(3) + ',' + c.toFixed(3);
+            const starts = new Set(under.map(b => at(b, b[2]))), ends = new Set(under.map(b => at(b, b[3])));
+            for (const b of under) {
+                const [wide, p, a0, a1, k] = b, ea = ends.has(at(b, a0)) ? 0 : 0.02, eb = starts.has(at(b, a1)) ? 0 : 0.02;
+                if (wide) box(bm, p - w, y0 + H - bh, a0 - ea, p + w, y0 + H, a1 + eb, kit.beams.tile || 1, k, { bottom: true });
+                else box(bm, a0 - ea, y0 + H - bh, p - w, a1 + eb, y0 + H, p + w, kit.beams.tile || 1, k, { bottom: true });
             }
         }
         // Battlements along the wall tops (outdoors): a coping band and merlons against the sky.
@@ -1545,31 +1614,44 @@ NMM.Kit = (function () {
                 if (others.length === 1 && others[0][4] === f[4] && others[0][5] === f[5]) return null;
                 return 'short';
             };
+            const railPosts = new Map();        // a low wall's posts, one at each point: { xs, zs, pf, top, ck }
             for (const o of placedOverlooks) {
                 const [ax, az, bx, bz, nx, nz] = o.face, ck = o.x + ',' + o.y;
                 const out = 0.24 + rough;              // the wall's thickness out from its face
-                const minx = Math.min(ax, bx, ax - nx * out), maxx = Math.max(ax, bx, ax - nx * out);
-                const minz = Math.min(az, bz, az - nz * out), maxz = Math.max(az, bz, az - nz * out);
                 if (o.kind === 'rail') {
                     const oh = o.h || OV.h;
-                    box(cm, minx - 0.04, y0 + oh, minz - 0.04, maxx + 0.04, y0 + oh + 0.1, maxz + 0.04, 1, ck, { bottom: true });
-                    const tx = (bx - ax) / Math.hypot(bx - ax, bz - az), tz = (bz - az) / Math.hypot(bx - ax, bz - az), pw = 0.2, pin = 0.12;
+                    // (a post a little wider than the kerb is deep, and a little prouder than it of the wall: the end of a kerb
+                    // round the corner, or on in line, then stops inside it, not flush with its side or its face)
+                    const tx = (bx - ax) / Math.hypot(bx - ax, bz - az), tz = (bz - az) / Math.hypot(bx - ax, bz - az), pw = Math.max(0.2, (kit.trim && !rough ? kit.trim.d || 0 : 0) + 0.03), pin = Math.max(0.12, (kit.trim ? kit.trim.d || 0 : 0) + 0.015);
                     const pf = cells.get(ck) && cells.get(ck).berth ? Math.min(wallFoot, berthY - 0.03) : wallFoot;
                     // (round a berth the posts are short bollards: a tall post at each corner of a little basin was a fence)
                     const ptall = cells.get(ck) && cells.get(ck).berth ? y0 + oh + 0.25 : y0 + H + 0.08;
-                    for (const [px, pz] of [[ax, az], [bx, bz]]) {
-                        const kind = o.byGround ? postAt(px, pz, o.face) : 'tall';
-                        if (!kind) continue;
+                    const kinds = [[ax, az], [bx, bz]].map(([px, pz]) => (o.byGround ? postAt(px, pz, o.face) : 'tall'));
+                    // the coping: on into the post at each end that has one; where the wall runs straight on with no post,
+                    // only to the end (run on past it, it lapped the next one's and their tops were one, in stripes)
+                    const ea = kinds[0] ? 0.04 : 0, eb = kinds[1] ? 0.04 : 0;
+                    const cx = [ax - tx * ea + nx * 0.04, bx + tx * eb + nx * 0.04, ax - tx * ea - nx * (out + 0.04), bx + tx * eb - nx * (out + 0.04)];
+                    const cz = [az - tz * ea + nz * 0.04, bz + tz * eb + nz * 0.04, az - tz * ea - nz * (out + 0.04), bz + tz * eb - nz * (out + 0.04)];
+                    // (along x a hair higher: where two walls' copings lap at a corner, level, their tops showed through each other)
+                    box(cm, Math.min(...cx), y0 + oh, Math.min(...cz), Math.max(...cx), y0 + oh + 0.1 + (Math.abs(tx) > Math.abs(tz) ? 0.004 : 0), Math.max(...cz), 1, ck, { bottom: true });
+                    [[ax, az], [bx, bz]].forEach(([px, pz], i) => {
+                        const kind = kinds[i];
+                        if (!kind) return;
                         const ptop = kind === 'tall' ? ptall : y0 + oh + 0.25;
                         const xs = [px - tx * pw + nx * pin, px + tx * pw + nx * pin, px - tx * pw - nx * out, px + tx * pw - nx * out];
                         const zs = [pz - tz * pw + nz * pin, pz + tz * pw + nz * pin, pz - tz * pw - nz * out, pz + tz * pw - nz * out];
-                        box(cm, Math.min(...xs), pf, Math.min(...zs), Math.max(...xs), ptop, Math.max(...zs), 1, ck, { bottom: false });
-                    }
+                        // (one post where two walls meet, round both their ends: one each, the two were in the same place
+                        // and their faces were one, in stripes)
+                        const pk = ptKey(px, pz), q = railPosts.get(pk);
+                        if (q) { q.xs.push(...xs); q.zs.push(...zs); q.pf = Math.min(q.pf, pf); q.top = Math.max(q.top, ptop); }
+                        else railPosts.set(pk, { xs: xs, zs: zs, pf: pf, top: ptop, ck: ck });
+                    });
                 } else {
                     const fw = 0.1;
-                    // sill and head
-                    box(fm, minx, y0 + OV.sill - 0.06, minz, maxx, y0 + OV.sill + 0.04, maxz, 1, ck, { bottom: true });
-                    box(fm, minx, y0 + OV.top - 0.04, minz, maxx, y0 + OV.top + 0.06, maxz, 1, ck, { bottom: true });
+                    // sill and head (a little proud of the wall's face: flush with it, the wall they lap showed through)
+                    const pr = 0.015, sx = [ax + nx * pr, bx + nx * pr, ax - nx * out], sz = [az + nz * pr, bz + nz * pr, az - nz * out];
+                    box(fm, Math.min(...sx), y0 + OV.sill - 0.06, Math.min(...sz), Math.max(...sx), y0 + OV.sill + 0.04, Math.max(...sz), 1, ck, { bottom: true });
+                    box(fm, Math.min(...sx), y0 + OV.top - 0.04, Math.min(...sz), Math.max(...sx), y0 + OV.top + 0.06, Math.max(...sz), 1, ck, { bottom: true });
                     // the jambs at both ends, and a mullion (or bars)
                     const tx = (bx - ax) / Math.hypot(bx - ax, bz - az), tz = (bz - az) / Math.hypot(bx - ax, bz - az);
                     const posts = OV.bars ? [0.15, 0.3, 0.45, 0.6, 0.75, 0.9].map(t => [t, 0.03]) : [[0, fw], [0.5, fw * 0.6], [1, fw]];
@@ -1580,6 +1662,11 @@ NMM.Kit = (function () {
                     }
                 }
             }
+            // (two posts close enough to stand in each other, at two walls' ends a little apart: the lower a hair inside the
+            // other, 5 mm in all round; as they were, their faces were one, in stripes)
+            const PL = [...railPosts.values()].map(q => ({ q: q, b: [Math.min(...q.xs), Math.min(...q.zs), Math.max(...q.xs), Math.max(...q.zs)], e: 0 }));
+            PL.forEach((A, i) => PL.forEach((B, j) => { if (i !== j && A.b[0] < B.b[2] && B.b[0] < A.b[2] && A.b[1] < B.b[3] && B.b[1] < A.b[3] && (A.q.top < B.q.top || (A.q.top === B.q.top && i > j))) A.e = 0.005; }));
+            for (const { q, b, e } of PL) box(cm, b[0] + e, q.pf, b[1] + e, b[2] - e, q.top - e, b[3] - e, 1, q.ck, { bottom: false });
             const O = kit.outside || null;
             if (O && O.ground && (placedOverlooks.length || exitStyle === 'open' || startOpen || openOut || (look.outdoor && (startOpenBuilt || exitOpen)))) {
                 outsideDrawn = O.ground;
@@ -1765,7 +1852,7 @@ NMM.Kit = (function () {
                         // n: out of the shed (the side the wall is seen from)
                         const f = alongX ? [a, line, b, line, 0, s === 0 ? -1 : 1] : [line, a, line, b, s === 3 ? -1 : 1, 0];
                         wallFrom(f, k, wallM, wallFoot, y0 + H, wt, false);    // (rows matching the maze walls they meet)
-                        if (tm) strip(tm, f, wallFoot, y0 + kit.trim.h, kit.trim.d, kit.trim.tile || 1, k);
+                        if (tm && !rough) kerbs.push([f, wallFoot, k, true]);
                         // (the harbour's posts and windows go up once every shed's walls are known: see facades below)
                         if (HB) facades.push({ f: f, k: k, a: a, b: b, alongX: alongX, line: line });
                         else if (rbm) for (let p = Math.ceil((a + 0.35) / kit.ribs.every) * kit.ribs.every; p <= b - 0.35; p += kit.ribs.every) rib(rbm, f, p, kit.ribs.w / 2, kit.ribs.d, wallFoot, y0 + H, kit.ribs.tile || 1, k);
@@ -1787,7 +1874,7 @@ NMM.Kit = (function () {
                         if (b - a < 0.01) continue;
                         const f = alongX ? [a, line, b, line, 0, s === 0 ? -1 : 1] : [line, a, line, b, s === 3 ? -1 : 1, 0];
                         wallFrom(f, k, wallM, wallFoot, y0 + H, wt, false);    // (rows matching the maze walls they meet)
-                        if (tm) strip(tm, f, wallFoot, y0 + kit.trim.h, kit.trim.d, kit.trim.tile || 1, k);
+                        if (tm && !rough) kerbs.push([f, wallFoot, k, true]);
                         walls.push(f);
                     }
                 }
@@ -1895,6 +1982,36 @@ NMM.Kit = (function () {
                     }
                 }
             }
+        }
+
+        // The kerbs, the sheds' with the paths': where a shed's wall turns a corner with a path's wall (or another
+        // shed's), its end is known like the paths' walls' ends, and the corner is closed by one kerb. Where it ends
+        // against a path's wall instead (part way along it, where two of its pieces meet in line, carrying one on in
+        // line, or at an end that is no corner: each wall's end reads it the other way round), its kerb stops there and
+        // the path's kerbs go on as they were: it had run on into the path's kerb, the two fighting over which was drawn.
+        if (kerbs.length) {
+            const tm = mat(kit.trim.mat, PLAIN.trim), paths = kerbs.filter(q => !q[3]).map(q => q[0]), all = kerbs.map(q => q[0]);
+            const at = (g, pk) => ptKey(g[0], g[1]) === pk || ptKey(g[2], g[3]) === pk;
+            const stops = new Map();                        // a shed's face -> the ends where its kerb stops
+            for (const [f, , , shed] of kerbs) if (shed) for (const q of [[f[0], f[1]], [f[2], f[3]]]) {
+                const pk = ptKey(q[0], q[1]), meet = all.filter(g => g !== f && at(g, pk));
+                const across = paths.filter(g => g[4] * f[4] + g[5] * f[5] === 0);
+                const partWay = across.some(g => (g[0] === g[2] ? Math.abs(q[0] - g[0]) < 1e-6 && q[1] > Math.min(g[1], g[3]) + 1e-6 && q[1] < Math.max(g[1], g[3]) - 1e-6
+                    : Math.abs(q[1] - g[1]) < 1e-6 && q[0] > Math.min(g[0], g[2]) + 1e-6 && q[0] < Math.max(g[0], g[2]) - 1e-6));
+                const ends = across.filter(g => at(g, pk));
+                const through = ends.length === 2 && ends[0][4] === ends[1][4] && ends[0][5] === ends[1][5];
+                const inLine = paths.some(g => g !== f && at(g, pk) && g[4] === f[4] && g[5] === f[5]);
+                let noCorner = false;
+                if (meet.length === 1) {
+                    const g = meet[0], out = h => { const l = Math.hypot(h[2] - h[0], h[3] - h[1]) || 1, s1 = ptKey(h[0], h[1]) === pk ? 1 : -1; return [s1 * (h[0] - h[2]) / l, s1 * (h[1] - h[3]) / l]; };
+                    const of = out(f), og = out(g);
+                    noCorner = (of[0] * g[4] + of[1] * g[5]) * (og[0] * f[4] + og[1] * f[5]) < 0;
+                }
+                if (partWay || through || inLine || noCorner) { if (!stops.has(f)) stops.set(f, new Set()); stops.get(f).add(pk); continue; }
+                if (!endsAt.has(pk)) endsAt.set(pk, []);
+                endsAt.get(pk).push([f[4], f[5]]);
+            }
+            for (const [f, ya, k] of kerbs) strip(tm, f, ya, y0 + kit.trim.h, kit.trim.d, kit.trim.tile || 1, k, stops.get(f));
         }
 
         // --- paintings in frames (the Portrait Hall) -------------------------------------------------------------
@@ -2110,7 +2227,7 @@ NMM.Kit = (function () {
             F.B = (m, a0, a1, l0, l1, ya, yb, o) => { const p = P(a0, l0), q = P(a1, l1); box(m, Math.min(p[0], q[0]), ya, Math.min(p[1], q[1]), Math.max(p[0], q[0]), yb, Math.max(p[1], q[1]), (o && o.tile) || 1, ck, o); };
             F.C = (m, a, l, r, ya, yb, cap, segs) => { const p = P(a, l); cyl(m, p[0], p[1], r, ya, yb, segs || 12, 1, ck, cap); };
             F.T = (m, a0, l0, ya, a1, l1, yb, rb, rt, cap, segs) => tube(m, W(a0, l0, ya), W(a1, l1, yb), rb, rt == null ? rb : rt, segs || 8, ck, cap);
-            F.K = (m, a0, l0, ya, a1, l1, yb, r, segs, cols) => cone(m, W(a0, l0, ya), W(a1, l1, yb), r, segs || 8, ck, cols);
+            F.K = (m, a0, l0, ya, a1, l1, yb, r, segs, cols, both) => cone(m, W(a0, l0, ya), W(a1, l1, yb), r, segs || 8, ck, cols, both);
             F.S = (m, a, l, y, r, sy, flat) => { const p = P(a, l); sphere(m, p[0], y, p[1], r, ck, 1, sy, flat); };
             F.O = (m, a, l, y, r, sy, flat, seg) => ball(m, W(a, l, y), r, sy, ck, flat, seg);
             F.D = (m, a, l, y, r, tile, segs, tint) => { const n = segs || 20, pts = []; for (let k = 0; k < n; k++) { const t = k / n * Math.PI * 2; pts.push(P(a + Math.cos(t) * r, l + Math.sin(t) * r)); } flatAt(m, pts, y, tile, ck, tint); };
@@ -2138,6 +2255,17 @@ NMM.Kit = (function () {
                 F.C(iron, at + 0.15, 1.0, 0.15, y0 + 0.06, y0 + 0.36, null, 12);                  // a coal scuttle
                 for (const [da, dl] of [[0.08, 0.98], [0.2, 1.06], [0.14, 0.92], [0.22, 0.97]]) F.S(plainM('#18181a'), at + da, dl, y0 + 0.36, 0.05, 0.8);
                 sp.y = y0 + 0.06; sp.range = 0.3;
+            },
+            /** The old kitchen's iron range (a walk-in room, data/rooms.js; its picture is the range, oven door open, pot
+             *  and kettle on top): on its dark stone hearth, its flue up through the ceiling from behind it (as the room
+             *  shows it inside: js/render/room.js range). */
+            range: function (s, sp) {
+                const F = sightFrame(s), at = F.along(sp.x, sp.z), iron = plainM('#2a2622'), top = y0 + (sp.roomH || H);
+                F.B(mat('castle/mat-dungeonstone', '#4a433d'), at - 0.45, at + 0.4, -0.95, 0.95, y0, y0 + 0.08, { tile: 0.6 });   // its hearth
+                const pa = at + 0.18;
+                F.C(iron, pa, 0, 0.085, y0 + 1.2, top, null, 12);                                // the flue
+                F.C(iron, pa, 0, 0.17, top - 0.05, top, iron, 14);                                // where it goes through
+                sp.y = y0 + 0.08; sp.range = 0.3;
             },
             /** The glowing crystals: their own rock bedded in the cave floor, small crystals pushing up round it. */
             rockbed: function (s, sp) {
@@ -2174,7 +2302,7 @@ NMM.Kit = (function () {
                     F.T(dark, ca - 0.5, l, y0 + 0.1, ca, l, yc, 0.05, 0.04, null, 8);
                     F.T(dark, ca + 0.5, l, y0 + 0.1, ca, l, yc, 0.05, 0.04, null, 8);
                     F.T(dark, ca - 0.25, l, y0 + 0.83, ca + 0.25, l, y0 + 0.83, 0.03, 0.03, null, 6);
-                    F.T(steel, ca, sg * (R1 + 0.02), yc, ca, sg * (R1 + 0.3), yc, 0.05, 0.05, steel, 10);     // the axle
+                    F.T(steel, ca, sg * (R1 + 0.02), yc, ca, sg * (R1 + 0.32), yc, 0.05, 0.05, steel, 10);    // the axle (out past its bearing)
                     F.T(dark, ca, sg * (R1 + 0.14), yc, ca, sg * (R1 + 0.3), yc, 0.09, 0.09, dark, 12);       // its bearing
                 }
                 const outer = moving(c, M => {
@@ -2480,8 +2608,10 @@ NMM.Kit = (function () {
                     if (dd0 + dd1 > 0.05) piece(deckM, [W(aC - dd0, l0, sh(t0) - 0.5), W(aC + dd0, l0, sh(t0) - 0.5), W(aC + dd1, l1, sh(t1) - 0.5), W(aC - dd1, l1, sh(t1) - 0.5)], ck, 0, null, null);
                 }
                 // the transom across the stern, and the stem up the bow
-                const rs = ring(0);
-                piece(hullM, rs.slice().reverse().map(p => W(aC - p[0], lOf(0), p[1])).concat(rs.slice(1).map(p => W(aC + p[0], lOf(0), p[1]))), ck, 0, null, C(aC, 0));
+                // (the transom in a fan from its middle: its sides curve in near the top, and fanned from a corner its
+                // triangles there folded over each other)
+                const rs = ring(0), tr = rs.slice().reverse().map(p => W(aC - p[0], lOf(0), p[1])).concat(rs.slice(1).map(p => W(aC + p[0], lOf(0), p[1])));
+                piece(hullM, [W(aC, lOf(0), 0.4)].concat(tr, [tr[0]]), ck, 0, null, C(aC, 0));
                 T(wood, aC, L / 2 * 0.93, -0.3, aC, L / 2 + 0.02, sh(1) + 0.08, 0.07, wood, 8);
                 // the wheelhouse, aft of the middle: white walls, dark windows all round, a door at the back, a roof
                 const dk = sh(0.27) - 0.5, wa0 = aC - 0.85, wa1 = aC + 0.85, wl0 = -2.5, wl1 = -0.8, top = dk + 2.05;
@@ -2671,7 +2801,7 @@ NMM.Kit = (function () {
                 for (const [y, m] of [[yb + 0.25, red], [yt - 1.6, red], [yb + 3.4, dark]]) F.C(m, at, 0, r + 0.012, y, y + 0.3, null, 24);
                 F.K(red, at, 0, yt, at, 0, yt + 2.7, r, 24);                                                          // the nose cone
                 F.C(dark, at, 0, r * 0.62, yb - 0.15, yb, dark, 20);
-                for (const [da, dl] of [[0.32, 0], [-0.16, 0.28], [-0.16, -0.28]]) F.K(dark, at + da, dl, yb - 0.95, at + da, dl, yb - 0.1, 0.3, 14);   // its engines
+                for (const [da, dl] of [[0.32, 0], [-0.16, 0.28], [-0.16, -0.28]]) F.K(dark, at + da, dl, yb - 0.95, at + da, dl, yb - 0.1, 0.3, 14, null, true);   // its engines
                 F.O(glow('#9fd8ff'), at - r + 0.02, 0, yb + 5.2, 0.2, 1, true, 16);                                   // a lit porthole
                 hoop(dark, F.W(at - r + 0.04, 0, yb + 5.2), F.ax, 0.21, 0.035, 20, F.ck);
                 for (let k = 0; k < 4; k++) {
@@ -2779,10 +2909,12 @@ NMM.Kit = (function () {
                 const F = sightFrame(s), iw = F.iw, ab = iw - 0.12, af = Math.max(-0.3, ab - 1.7), hw = Math.min(1.75, iw - 0.12), ua = DX[s.dir] !== 0 ? 'x' : 'z';
                 const wood = mat(tid + '/mat-darkwood', '#5a3a22'), straw = mat(tid + '/floor-straw', '#c8a860'), hay = plainM(contrast ? '#ffffff' : '#d8b860'), twine = plainM('#7a5a2a');
                 const iron = plainM('#2a2622'), yf = y0 + 2.35, yb = y0 + 2.95, k = (yb - yf) / (ab - af);
-                F.B(wood, ab - 0.08, ab, -hw, hw, y0, yb, { tile: 1.2 });                                              // its back wall
+                F.B(wood, ab - 0.075, ab + 0.005, -hw - 0.005, hw + 0.005, y0, yb, { tile: 1.2 });                      // its back wall (its back 5 mm off the side of a low wall's post that can stand by it: in one plane, the two showed through each other)
                 for (const sg of [-1, 1]) piece(wood, [F.W(af, sg * hw, y0), F.W(ab, sg * hw, y0), F.W(ab, sg * hw, yb), F.W(af, sg * hw, yf)], F.ck, 1.2, ua, null);
-                for (const l of [-hw + 0.07, 0, hw - 0.07]) F.B(wood, af, af + 0.14, l - 0.07, l + 0.07, y0, yf);   // its posts
-                F.B(wood, af - 0.02, af + 0.16, -hw, hw, yf - 0.18, yf);                                               // the lintel
+                // (its posts up under the lintel; they, the lintel and the back wall a few millimetres out past the side walls:
+                // flush with them, their faces were one, in stripes)
+                for (const l of [-hw + 0.07, 0, hw - 0.07]) F.B(wood, af, af + 0.14, l - 0.07 - (l < 0 ? 0.005 : 0), l + 0.07 + (l > 0 ? 0.005 : 0), y0, yf - 0.18);   // its posts
+                F.B(wood, af - 0.02, af + 0.16, -hw - 0.005, hw + 0.005, yf - 0.18, yf);                               // the lintel
                 piece(wood, [F.W(af - 0.4, -hw - 0.15, yf - 0.4 * k), F.W(af - 0.4, hw + 0.15, yf - 0.4 * k), F.W(ab + 0.12, hw + 0.15, yb + 0.12 * k), F.W(ab + 0.12, -hw - 0.15, yb + 0.12 * k)], F.ck, 1.2, ua === 'x' ? 'z' : 'x', null);
                 F.B(wood, af - 0.44, af - 0.36, -hw - 0.15, hw + 0.15, yf - 0.4 * k - 0.12, yf - 0.4 * k + 0.01);      // the roof's fascia
                 F.B(straw, af + 0.14, ab - 0.08, -hw + 0.02, hw - 0.02, y0, y0 + 0.02, { tile: 1.5 });
@@ -2833,13 +2965,15 @@ NMM.Kit = (function () {
             /** The shell shop: a blue door, a window with shells on its shelf, a striped awning over both. */
             shop: function (S) {
                 const wood = woodM(), dark = plainM('#2a2018');
-                S.B(wood, 1.42, 1.54, 0, 0.1, y0, y0 + 2.22); S.B(wood, 2.46, 2.58, 0, 0.1, y0, y0 + 2.22); S.B(wood, 1.42, 2.58, 0, 0.1, y0 + 2.1, y0 + 2.22);
+                // (the jambs up to the head and the window rails between its jambs, not through them: in one plane, their faces
+                // showed through each other)
+                S.B(wood, 1.42, 1.54, 0, 0.1, y0, y0 + 2.1); S.B(wood, 2.46, 2.58, 0, 0.1, y0, y0 + 2.1); S.B(wood, 1.42, 2.58, 0, 0.1, y0 + 2.1, y0 + 2.22);
                 S.B(plainM(contrast ? '#ffffff' : '#2f7f9a'), 1.54, 2.46, 0, 0.05, y0, y0 + 2.1);
                 for (let i = 1; i < 4; i++) S.B(dark, 1.54 + i * 0.23 - 0.01, 1.54 + i * 0.23 + 0.01, 0.05, 0.06, y0 + 0.05, y0 + 2.05);
                 S.S(plainM(contrast ? '#ffffff' : '#c8a040'), 2.33, 0.09, y0 + 1.0, 0.04);
                 // the window: a frame, pale glass, a shelf of shells
                 S.B(plainM(contrast ? '#000000' : '#9cc4cc'), 2.75, 3.32, 0, 0.02, y0 + 0.95, y0 + 1.85);
-                for (const [u0, u1, ya, yb] of [[2.69, 2.75, 0.89, 1.91], [3.32, 3.38, 0.89, 1.91], [2.69, 3.38, 0.89, 0.95], [2.69, 3.38, 1.85, 1.91], [3.02, 3.05, 0.95, 1.85]]) S.B(wood, u0, u1, 0, 0.07, y0 + ya, y0 + yb);
+                for (const [u0, u1, ya, yb] of [[2.69, 2.75, 0.89, 1.91], [3.32, 3.38, 0.89, 1.91], [2.75, 3.32, 0.89, 0.95], [2.75, 3.32, 1.85, 1.91], [3.02, 3.05, 0.95, 1.85]]) S.B(wood, u0, u1, 0, 0.07, y0 + ya, y0 + yb);
                 S.B(wood, 2.66, 3.41, 0, 0.16, y0 + 0.85, y0 + 0.9);
                 [['#f0b8b0', 2.85], ['#fff0d8', 3.0], ['#f2c070', 3.18]].forEach(([c, u]) => S.S(plainM(contrast ? '#ffffff' : c), u, 0.1, y0 + 0.95, 0.055));
                 // the awning: red and cream stripes sloping out over the door and the window, on two iron arms
@@ -2855,7 +2989,8 @@ NMM.Kit = (function () {
             /** The tavern: a heavy door under a lantern, a warm lit window, a sign with a tankard on an iron arm. */
             tavern: function (S) {
                 const wood = woodM(), dark = plainM('#1e140c');
-                S.B(wood, 1.48, 1.6, 0, 0.1, y0, y0 + 2.26); S.B(wood, 2.58, 2.7, 0, 0.1, y0, y0 + 2.26); S.B(wood, 1.48, 2.7, 0, 0.1, y0 + 2.14, y0 + 2.26);
+                // (as the shop: the jambs up to the head, the window rails and cross bar between the uprights)
+                S.B(wood, 1.48, 1.6, 0, 0.1, y0, y0 + 2.14); S.B(wood, 2.58, 2.7, 0, 0.1, y0, y0 + 2.14); S.B(wood, 1.48, 2.7, 0, 0.1, y0 + 2.14, y0 + 2.26);
                 S.B(plainM(contrast ? '#ffffff' : '#5a3420'), 1.6, 2.58, 0, 0.05, y0, y0 + 2.14);
                 for (const y of [0.35, 1.0, 1.7]) S.B(ironM, 1.62, 2.4, 0.05, 0.07, y0 + y, y0 + y + 0.07);
                 S.S(ironM, 2.45, 0.1, y0 + 1.05, 0.045);
@@ -2866,7 +3001,7 @@ NMM.Kit = (function () {
                 // a warm window
                 // (lamplight inside: bright enough to read as glass, not a shut brown shutter)
                 S.B(glow(contrast ? '#ffff66' : '#ffcf6e'), 2.9, 3.36, 0, 0.02, y0 + 1.0, y0 + 1.8);
-                for (const [u0, u1, ya, yb] of [[2.84, 2.9, 0.94, 1.86], [3.36, 3.42, 0.94, 1.86], [2.84, 3.42, 0.94, 1.0], [2.84, 3.42, 1.8, 1.86], [3.11, 3.15, 1.0, 1.8], [2.9, 3.36, 1.38, 1.42]]) S.B(wood, u0, u1, 0, 0.06, y0 + ya, y0 + yb);
+                for (const [u0, u1, ya, yb] of [[2.84, 2.9, 0.94, 1.86], [3.36, 3.42, 0.94, 1.86], [2.9, 3.36, 0.94, 1.0], [2.9, 3.36, 1.8, 1.86], [3.11, 3.15, 1.0, 1.8], [2.9, 3.11, 1.38, 1.42], [3.15, 3.36, 1.38, 1.42]]) S.B(wood, u0, u1, 0, 0.06, y0 + ya, y0 + yb);
                 // the sign: an iron arm out from the wall, a board hung from it, a golden tankard painted on both sides
                 S.B(ironM, 3.0, 3.04, 0, 0.95, y0 + 2.9, y0 + 2.95);
                 for (const v of [0.35, 0.85]) S.B(ironM, 3.01, 3.03, v - 0.01, v + 0.01, y0 + 2.72, y0 + 2.9);
@@ -2951,7 +3086,9 @@ NMM.Kit = (function () {
             },
             /** Hens about their hen house in the corner (on the floor, its straw under them). */
             coop: B => {
-                const S = B.at(lmOff - 0.06, lmOff - 0.06), c = B.at(lmPocket - 0.33, lmPocket - 0.33);
+                // (its back clear of a deep kerb along the walls: standing in it, its sides and the kerb's were one, in stripes)
+                const cm = Math.min(lmPocket - 0.33, 2 - kit.square - (kit.trim ? kit.trim.d || 0 : 0) - 0.33);
+                const S = B.at(lmOff - 0.06, lmOff - 0.06), c = B.at(cm, cm);
                 standOn(B, S[0], S[1], y0, fitLm(B.id, 0.6, 1.0), 0.45, 0);
                 B.sp.shadow = y0;
                 B.coop = c;
@@ -3243,7 +3380,7 @@ NMM.Kit = (function () {
         for (const s of lv.sights || []) {
             const nc = cells.get(key(s.x, s.y)), sg = th.sights && th.sights[s.id];
             // (a boat is built only at the harbour's open berths: elsewhere it is the picture in its pool)
-            if (sg && sg.build && BUILDS[sg.build] && (!sg.water || (HB && nc && nc.berth))) {
+            if (sg && sg.build && BUILDS[sg.build] && !walkinAt.has(key(s.x, s.y)) && (!sg.water || (HB && nc && nc.berth))) {
                 // (the cannon on its gun platform, the boat at its berth: no picture stood up, the real thing; one in a
                 // room, a yard or a view where its picture would have stood: the rock pool at the back of its grotto)
                 const st = !(nc && nc.berth) && nc && nc.scene, at = st ? sceneAt(st, s.id) : 0;
@@ -3284,6 +3421,7 @@ NMM.Kit = (function () {
             const st = nc && nc.scene, at = sceneAt(st, s.id);
             const x = s.x * CELL + 2 + DX[s.dir] * at, z = s.y * CELL + 2 + DY[s.dir] * at;
             const sp = { sight: s, x: x, z: z, face: Math.atan2(-DX[s.dir], -DY[s.dir]) };
+            if (walkinAt.has(key(s.x, s.y))) sp.built = 'walkin';     // (a walk-in room: its own things, furnishIn)
             if (st) { sp.setting = st; if (st === 'room') sp.roomH = roomH; if (st === 'view') sp.y = groundY; }
             spots.sights.push(sp);
             taken.push([x, z, st === 'view' ? viewR(sg) : 1.2]);
@@ -3335,7 +3473,8 @@ NMM.Kit = (function () {
          */
         function throughArch(fx, fz, d, ck, gild) {
             const sm = gild ? goldM() : stoneM(), px = -DY[d], pz = DX[d];   // u along the wall, v through it (+ beyond)
-            const hw = 2 - kit.depth, sq = kit.square, half = sq + 0.14, ow = 0.9;
+            // (the piers a centimetre prouder of the wall than the kerb along it: level with its face, the two showed through each other)
+            const hw = 2 - kit.depth, sq = kit.square, half = sq + Math.max(0.14, (kit.trim ? kit.trim.d || 0 : 0) + 0.01), ow = 0.9;
             const ah = Math.min(H - 0.55, 2.9), spring = ah - ow, head = y0 + Math.min(H, ah + 0.42);
             const P = (u, v, y) => [fx + px * u + DX[d] * v, y, fz + pz * u + DY[d] * v];
             const Bx = (m, u0, u1, v0, v1, ya, yb) => { const p = P(u0, v0, 0), q = P(u1, v1, 0); box(m, Math.min(p[0], q[0]), ya, Math.min(p[2], q[2]), Math.max(p[0], q[0]), yb, Math.max(p[2], q[2]), 1, ck); };
@@ -3439,7 +3578,7 @@ NMM.Kit = (function () {
             F.B = (m, u0, u1, v0, v1, ya, yb, o) => { const a = P(u0, v0), b = P(u1, v1); box(m, Math.min(a[0], b[0]), ya, Math.min(a[1], b[1]), Math.max(a[0], b[0]), yb, Math.max(a[1], b[1]), (o && o.tile) || 1, ck, o); };
             F.C = (m, u, v, r, ya, yb, cap, segs) => { const p = P(u, v); cyl(m, p[0], p[1], r, ya, yb, segs || 10, 1, ck, cap); };
             F.T = (m, u0, v0, ya, u1, v1, yb, rb, rt, cap, segs) => tube(m, W(u0, v0, ya), W(u1, v1, yb), rb, rt == null ? rb : rt, segs || 8, ck, cap);
-            F.K = (m, u0, v0, ya, u1, v1, yb, r, segs) => cone(m, W(u0, v0, ya), W(u1, v1, yb), r, segs || 8, ck);
+            F.K = (m, u0, v0, ya, u1, v1, yb, r, segs, both) => cone(m, W(u0, v0, ya), W(u1, v1, yb), r, segs || 8, ck, null, both);
             F.S = (m, u, v, y, r, sy, flat) => { const p = P(u, v); sphere(m, p[0], y, p[1], r, ck, 1, sy, flat); };
             /** A flat piece through corners [u, v, y] (both sides drawn); its texture along u (or 'v'). */
             F.Q = (m, pts, tile, along) => piece(m, pts.map(q => W(q[0], q[1], q[2])), ck, tile || 1, ua(along), null);
@@ -3555,7 +3694,8 @@ NMM.Kit = (function () {
                 const s0 = i / N, s1 = (i + 1) / N;
                 for (let r = 0; r < 4; r++) for (const side of [-1, 1]) {
                     const m = r === 0 ? red : r === 1 ? blue : white;
-                    F.Q(m, [pt(s0, r, side), pt(s1, r, side), pt(s1, r + 1, side), pt(s0, r + 1, side)].map(p => p));
+                    // (from the corner toward the stern: from the bow's, at the stem both sides drew the same sliver, in stripes)
+                    F.Q(m, [pt(s1, r, side), pt(s1, r + 1, side), pt(s0, r + 1, side), pt(s0, r, side)]);
                 }
             }
             // the transom across the stern
@@ -3580,7 +3720,8 @@ NMM.Kit = (function () {
             // delta wings (each side) and the tail fin
             for (const s of [-1, 1]) F.Q(hull, [[u - 1.35, v + s * 0.35, y - 0.18], [u + 0.55, v + s * 0.35, y - 0.18], [u - 1.35, v + s * 1.65, y - 0.3]]);
             F.Q(hull, [[u - 1.45, v, y + 0.35], [u - 0.75, v, y + 0.35], [u - 1.5, v, y + 1.25]]);
-            F.Q(red, [[u - 1.48, v, y + 0.95], [u - 1.3, v, y + 0.95], [u - 1.5, v, y + 1.22]]);
+            // (its red tip painted on each side, a few millimetres off the fin: in its plane, the two showed through each other)
+            for (const s of [-1, 1]) F.Q(red, [[u - 1.48, v + s * 0.005, y + 0.95], [u - 1.3, v + s * 0.005, y + 0.95], [u - 1.5, v + s * 0.005, y + 1.22]]);
             // the engine, and its legs to the pad
             F.T(dark, u - 1.5, v, y, u - 1.85, v, y, 0.34, 0.42, null, 12);
             for (const [lu, lv] of [[-1.0, 0.5], [-1.0, -0.5], [0.85, 0]]) F.T(dark, u + lu * 0.8, v + lv * 0.6, y - 0.3, u + lu, v + lv, base + 0.02, 0.04, 0.04, null, 6);
@@ -3635,8 +3776,11 @@ NMM.Kit = (function () {
             if (!dark) for (const s of [-1, 1]) { const a = s > 0 ? aR : aL; if (a > hw + 0.01) F.light(s * Math.min(a - 0.3, hw + 0.5), (v0 + v1) / 2, y + Math.min(o.h - 0.35, 2.1), o.col || '#ffc070', o.k || 1.8, 4.5); }
             F.G(o.floor, -aL, aR, v0, v1, y, o.ftile || 2, 0.6);
             // the far wall and the roof, their faces lit point by point (the light from along the arms shows on them)
+            // (its walls up under the roof, not through it, and each between the next: where two were built in the same
+            // place their faces were one, in stripes)
+            const wTop = o.roof !== false ? top + 0.004 : top + 0.3;
             F.V(o.wall, -aL - th2, aR + th2, v1, y - 0.1, top + 0.3, o.wtile || 2, 0.45);
-            F.B(o.wall, -aL - th2, aR + th2, v1 + 0.004, v1 + th2, y - 0.1, top + 0.3, wt);
+            F.B(o.wall, -aL, aR, v1 + 0.004, v1 + th2, y - 0.1, wTop, wt);
             if (o.roof !== false) {
                 F.R(o.roof || o.wall, -aL - th2, aR + th2, v0 - th2, v1 + th2, top, o.wtile || 2, 0.6);
                 F.B(o.roof || o.wall, -aL - th2, aR + th2, v0 - th2, v1 + th2, top + 0.004, top + 0.3, wt);
@@ -3646,15 +3790,15 @@ NMM.Kit = (function () {
                 // (closed this side: the passage's own side runs on to the far wall, a shoulder out to the way to it; from
                 // where the way to it ends its walls, v0 - th2, so no slit of sky shows between them)
                 if (a <= hw + 0.01) {
-                    F.B(o.wall, s > 0 ? hw : -hw - th2, s > 0 ? hw + th2 : -hw, v0 - th2, v1 + th2, y - 0.1, top + 0.3, wt);
-                    if (pw > hw + 0.01) F.B(o.wall, s > 0 ? hw : -pw - th2, s > 0 ? pw + th2 : -hw, v0 - th2, v0 - 0.01, y - 0.1, top + 0.3, wt);
+                    F.B(o.wall, s > 0 ? hw : -hw - th2, s > 0 ? hw + th2 : -hw, v0 - th2, v1 + th2, y - 0.1, wTop, wt);
+                    if (pw > hw + 0.01) F.B(o.wall, s > 0 ? hw + th2 : -pw - th2, s > 0 ? pw + th2 : -hw - th2, v0 - th2, v0 - 0.01, y - 0.1, wTop, wt);
                     continue;
                 }
                 // the arm's near side (behind the passage's own side: seen walking along the arm) and its end
                 const n0 = s > 0 ? hw : -a - th2, n1 = s > 0 ? a + th2 : -hw;
                 F.V(o.wall, n0, n1, v0, y - 0.1, top + 0.3, o.wtile || 2, 0.5, true);
-                F.B(o.wall, n0, n1, v0 - th2, v0 - 0.004, y - 0.1, top + 0.3, wt);
-                F.B(o.wall, s > 0 ? a : -a - th2, s > 0 ? a + th2 : -a, v0 - th2, v1 + th2, y - 0.1, top + 0.3, wt);
+                F.B(o.wall, s > 0 ? hw : -a, s > 0 ? a : -hw, v0 - th2, v0 - 0.004, y - 0.1, wTop, wt);
+                F.B(o.wall, s > 0 ? a : -a - th2, s > 0 ? a + th2 : -a, v0 - th2, v1 + th2, y - 0.1, wTop, wt);
                 // a short arm (no room in the cell beside) ends in the light of the way on: walking out turns into it and
                 // goes into its light (out of sight from the square, round the corner)
                 if (a < CELL && !dark) { const p = F.P(s * (a - 0.02), (v0 + v1) / 2), ud = F.vec(1, 0); spots.glows.push({ x: p[0], y: y + Math.min(o.h, 2.6) / 2, z: p[1], w: v1 - v0 - 0.04, h: Math.min(o.h, 2.6), face: Math.atan2(-s * ud[0], -s * ud[2]), color: o.col || '#ffc070', k: 0.8 }); }
@@ -3717,7 +3861,8 @@ NMM.Kit = (function () {
                 for (let y = y0 + 0.28; y < top - 0.12; y += 0.3) F.T(wood, -0.27, -0.21, y, 0.27, -0.21, y, 0.024, 0.024, null, 6);
                 const hu = 0.62, v0 = -1.3;
                 F.B(wood, -hu - 0.16, hu + 0.16, v0 - 0.16, v0, top - 0.2, top);
-                for (const s of [-1, 1]) F.B(wood, s > 0 ? hu : -hu - 0.16, s > 0 ? hu + 0.16 : -hu, v0 - 0.16, 0, top - 0.2, top);
+                // (its sides from the front one back, not through it: their ends and its were one, in stripes)
+                for (const s of [-1, 1]) F.B(wood, s > 0 ? hu : -hu - 0.16, s > 0 ? hu + 0.16 : -hu, v0, 0, top - 0.2, top);
                 const c = F.P(0, v0 / 2);
                 spots.glows.push({ x: c[0], y: top - 0.012, z: c[1], w: 2 * hu, h: -v0, face: F.face, color: '#d6ecff', k: isExit ? 1 : 0.9, flat: true });
                 spots.shafts.push({ x: c[0], z: c[1], y0: y0, y1: top - 0.02, w: 2 * hu, h: -v0, face: F.face, color: '#fff4dc', k: isExit ? 1 : 0.8 });
@@ -3828,7 +3973,7 @@ NMM.Kit = (function () {
                     // the lip of the rock roof; the head of the steps a rock shelf out over the sea, the cliff under it; the
                     // view: the sea below, the sky over it
                     F.B(roofM, -hw - th2, hw + th2, L - 0.4, L, roof(L) - 0.3, top + 3.2, { tile: 2, bottom: true });
-                    F.B(stepM, -hw - th2, hw + th2, len - 0.01, len + 2.2, y0 - 1.4, top, { tile: 1.5 });
+                    F.B(stepM, -hw - th2, hw + th2, len, len + 2.2, y0 - 1.4, top, { tile: 1.5 });          // (from where the top step stops: lapping it, their tops showed through each other)
                     endView(F, { v0: len + 2.0, seaY: y0 - 0.42 });
                 }
                 if (!cave) {
@@ -3837,7 +3982,7 @@ NMM.Kit = (function () {
                     for (let i = 0; i < n; i++) {
                         const v0 = i * len / n, yy = y0 + rise * (i + 1) / n;
                         F.B(red, -0.55, 0.55, v0 - 0.012, v0 + len / n, yy - rise / n, yy + 0.012);
-                        for (const s of [-1, 1]) F.B(gold, s * 0.55 - 0.03, s * 0.55 + 0.03, v0 - 0.014, v0 + len / n, yy - rise / n, yy + 0.016);
+                        for (const s of [-1, 1]) F.B(gold, s * 0.55 - 0.03, s * 0.55 + 0.03, v0 - 0.016, v0 + len / n, yy - rise / n, yy + 0.016);     // (4 mm proud of the red: 2 mm, they showed through)
                     }
                 } else {
                     // a rope rail up the rock, and the rock rough at the foot of the walls
@@ -3864,7 +4009,7 @@ NMM.Kit = (function () {
                         F.B(rockW, s > 0 ? out : -out - 1.2, s > 0 ? out + 1.2 : -out, len - 0.4, len + 0.3, y0 - 1, roof1 + 1.5, { tile: 2.2 });
                     }
                     F.Q(rockW, [[-hw - 0.2, 0, roofY], [hw + 0.2, 0, roofY], [out + 0.2, len, roof1], [-out - 0.2, len, roof1]], 2.2);
-                    F.B(rockW, -out - 1.2, out + 1.2, len - 0.4, len + 0.3, roof1 - 0.3, roof1 + 1.5, { tile: 2.2 });
+                    F.B(rockW, -out, out, len - 0.4, len + 0.3, roof1 - 0.3, roof1 + 1.5, { tile: 2.2 });      // (between the two sides, not through them)
                     F.G(floorR, -hw, hw, 0, 1.2, y0, 2, 0.8);
                     F.G(sandM, -6, 6, 1.2, len + 4.5, (u, v) => sandY(v), 2, 1);
                     for (const [ru, rv, rr] of [[-1.6, 1.9, 0.4], [1.8, 2.6, 0.5]]) F.S(rockW, ru, rv, sandY(rv), rr, 0.7);
@@ -3922,7 +4067,7 @@ NMM.Kit = (function () {
                 for (const s of [-1, 1]) F.B(EM('#a9d6ee'), s > 0 ? dw - 0.02 : -dw - 0.72, s > 0 ? dw + 0.72 : -dw + 0.02, f0 - 0.07, f0 - 0.02, y0 + 0.02, y0 + dh - 0.04);
                 F.B(dark, -dw - 0.06, dw + 0.06, f0 - 0.04, f0, y0 + dh, y0 + dh + 0.08);
                 F.B(dark, -1.15, 1.15, f0 - 0.95, f0, y0 + dh + 0.25, y0 + dh + 0.37, { bottom: true });
-                F.B(dark, -0.95, 0.95, f0 - 0.06, f0, y0 + dh + 0.5, y0 + dh + 0.95);
+                F.B(dark, -0.95, 0.95, f0 - 0.06, f0, y0 + dh + 0.5, y0 + 3.3);     // (up to the windows' frames, not into them)
                 F.B(glow(contrast ? '#ffffff' : '#5fb0ff'), -0.85, 0.85, f0 - 0.08, f0 - 0.06, y0 + dh + 0.66, y0 + dh + 0.78);
                 for (const wu of [-1.15, 0, 1.15]) {
                     F.B(dark, wu - 0.42, wu + 0.42, f0 - 0.04, f0, y0 + 3.3, y0 + 4.35);
@@ -3942,7 +4087,7 @@ NMM.Kit = (function () {
                 // the dish and the mast on the roof
                 const mast = EM('#9aa4b2', 'space/mat-metal'), m0 = 1.2 - sq;
                 F.T(mast, -0.9, m0, top, -0.9, m0, top + 1.1, 0.05, 0.05, null, 6);
-                F.K(EM('#e8ecf0'), -0.9, m0 - 0.15, top + 1.35, -0.9, m0 + 0.35, top + 0.95, 0.75, 16);
+                F.K(EM('#e8ecf0'), -0.9, m0 - 0.15, top + 1.35, -0.9, m0 + 0.35, top + 0.95, 0.75, 16, true);
                 F.T(mast, -0.9, m0 - 0.15, top + 1.35, -0.9, m0 - 0.58, top + 1.62, 0.02, 0.02, null, 5);
                 F.T(mast, 1.1, m0 + 0.4, top, 1.1, m0 + 0.4, top + 2.2, 0.035, 0.02, null, 6);
                 F.S(glow(contrast ? '#ffffff' : '#ff5040'), 1.1, m0 + 0.4, top + 2.25, 0.07, 1, true);
@@ -3977,7 +4122,9 @@ NMM.Kit = (function () {
                 });
                 // the wall across the opening round the hatch: pieces from its round edge out to the square's sides, its
                 // floor and its ceiling, on its face and its back, and the hatch's round sides between them
-                const wl = 2 - 0.01, yt = y0 + H, nr = 24;
+                // (its face a few millimetres proud of the maze's own wall either side of the opening: in one plane with
+                // it, the two showed through each other in stripes)
+                const wl = 2 - 0.01, yt = y0 + H, nr = 24, fp = f0 - 0.006;
                 const rayTo = t => { const c = Math.cos(t), s = Math.sin(t); let k = Math.abs(c) > 1e-6 ? wl / Math.abs(c) : 1e9; if (s > 1e-6) k = Math.min(k, (yt - yc) / s); if (s < -1e-6) k = Math.min(k, (yc - y0) / -s); return [c * k, yc + s * k]; };
                 const sideOf = p => (Math.abs(p[0] - wl) < 1e-4 ? 0 : Math.abs(p[1] - yt) < 1e-4 ? 1 : Math.abs(p[0] + wl) < 1e-4 ? 2 : 3);
                 const corner = [[wl, yt], [-wl, yt], [-wl, y0], [wl, y0]];
@@ -3988,8 +4135,8 @@ NMM.Kit = (function () {
                     const ring = [c0, c1, r1];
                     if (s0 !== s1) ring.push(corner[s0]);
                     ring.push(r0);
-                    for (const v of [f0, -0.004]) F.Q(panelM, ring.map(p => [p[0], v, p[1]]), 3);
-                    F.Q(rim, [[c0[0], f0, c0[1]], [c1[0], f0, c1[1]], [c1[0], -0.004, c1[1]], [c0[0], -0.004, c0[1]]], 1);
+                    for (const v of [fp, -0.004]) F.Q(panelM, ring.map(p => [p[0], v, p[1]]), 3);
+                    F.Q(rim, [[c0[0], fp, c0[1]], [c1[0], fp, c1[1]], [c1[0], -0.004, c1[1]], [c0[0], -0.004, c0[1]]], 1);
                 }
                 endRing(F, rim, 0, f0 - 0.12, yc, 1.17, 0.3, 0.24, 28);
                 endRing(F, dark, 0, f0 - 0.03, yc, 0.99, 0.06, 0.06, 28);
@@ -4007,7 +4154,7 @@ NMM.Kit = (function () {
                 }
                 // the docking tube: its sides, floor and ceiling, lights along its floor
                 for (const s of [-1, 1]) F.B(panelM, s > 0 ? cw : -cw - th2, s > 0 ? cw + th2 : -cw, -0.004, v0 - th2, y0 - 0.1, y0 + tubeH + 0.3, { tile: 3 });
-                F.G(floorM, -cw, cw, -0.004, v0, y0, 2, 0.5);
+                F.G(floorM, -cw, cw, 0, v0, y0, 2, 0.5);           // (from where the square's floor stops)
                 F.R(EW('#c8ccd2', 'space/ceil-station'), -cw, cw, -0.004, v0 - th2, y0 + tubeH, 2, 0.5);
                 F.B(panelM, -cw - th2, cw + th2, -0.004, v0 - th2, y0 + tubeH + 0.004, y0 + tubeH + 0.3, { tile: 3 });
                 for (const s of [-1, 1]) F.B(glow(contrast ? '#ffffff' : '#9fd8ff'), s * (cw - 0.06) - 0.02, s * (cw - 0.06) + 0.02, 0.05, v0 - 0.05, y0, y0 + 0.02);
@@ -4061,7 +4208,8 @@ NMM.Kit = (function () {
                 // a bench beside the path, a lamp post across it
                 F.B(wood, -2.15, -1.75, 1.4, 2.9, y0 + 0.42, y0 + 0.48);
                 F.B(wood, -2.25, -2.17, 1.4, 2.9, y0 + 0.55, y0 + 0.95);
-                for (const bv of [1.55, 2.75]) { F.B(iron, -2.2, -1.78, bv - 0.03, bv + 0.03, gy, y0 + 0.42); F.B(iron, -2.25, -2.18, bv - 0.03, bv + 0.03, y0 + 0.42, y0 + 0.95); }
+                // (the back's irons a centimetre out behind its board: flush with it, their faces were one, in stripes)
+                for (const bv of [1.55, 2.75]) { F.B(iron, -2.2, -1.78, bv - 0.03, bv + 0.03, gy, y0 + 0.42); F.B(iron, -2.26, -2.18, bv - 0.03, bv + 0.03, y0 + 0.42, y0 + 0.94); }     // (and a centimetre under its top)
                 F.T(iron, 1.5, 1.1, gy, 1.5, 1.1, y0 + 2.6, 0.05, 0.04, null, 8);
                 F.B(iron, 1.38, 1.62, 0.98, 1.22, y0 + 2.6, y0 + 2.64);
                 F.S(glow(contrast ? '#ffffff' : '#ffe2a8'), 1.5, 1.1, y0 + 2.48, 0.11, 1.2, true);
@@ -4104,12 +4252,13 @@ NMM.Kit = (function () {
                 const n = 10, arc = a => [aw * Math.cos(a), spring + aw * Math.sin(a)];
                 for (let i = 0; i < n; i++) {
                     const a0 = Math.PI * i / n, a1 = Math.PI * (i + 1) / n, p0 = arc(a0), p1 = arc(a1);
-                    F.Q(stone, [[p0[0], f0, p0[1]], [p1[0], f0, p1[1]], [p1[0], f0, crown + 0.002], [p0[0], f0, crown + 0.002]], 1.5);
+                    // (a few millimetres proud of the front: it laps the stone over the arch)
+                    F.Q(stone, [[p0[0], f0 - 0.003, p0[1]], [p1[0], f0 - 0.003, p1[1]], [p1[0], f0 - 0.003, crown + 0.002], [p0[0], f0 - 0.003, crown + 0.002]], 1.5);
                     F.Q(stone, [[p0[0], vb, p0[1]], [p1[0], vb, p1[1]], [p1[0], vb, y0 + hallH + 0.3], [p0[0], vb, y0 + hallH + 0.3]], 1.5);
                     F.Q(stone, [[p0[0], f0, p0[1]], [p1[0], f0, p1[1]], [p1[0], vb, p1[1]], [p0[0], vb, p0[1]]], 1.5);
                 }
                 for (const s of [-1, 1]) F.B(stone, s > 0 ? aw : -kw, s > 0 ? kw : -aw, 0, vb, wallFoot, top, { tile: 1.5 });
-                F.B(stone, -aw, aw, 0, vb, crown, top, { tile: 1.5 });
+                F.B(stone, -aw, aw, 0, vb - 0.004, crown, top, { tile: 1.5 });         // (behind the arch's face onto the passage)
                 F.G(flags, -aw, aw, 0, vv, y0, 2, 0.6);
                 // the portcullis drawn up into the arch: its teeth
                 for (let i = 0; i < 5; i++) { const u = -0.48 + i * 0.24; F.K(strapM, u, f0 + 0.15, spring + aw * 0.75, u, f0 + 0.15, spring + aw * 0.75 - 0.24, 0.03, 5); F.B(strapM, u - 0.02, u + 0.02, f0 + 0.13, f0 + 0.17, spring + aw * 0.75, spring + Math.sqrt(Math.max(0, aw * aw - u * u)) - 0.01); }
@@ -4144,11 +4293,15 @@ NMM.Kit = (function () {
                 // the wall over the doorway (the square's own wall carried across), and the vestibule's sides, roof, floor
                 F.B(outside ? stone : EW('#6a6a66', kit.wall.mat), -hw, hw, -sq, 0.02, y0 + dh, y0 + H, { tile: outside ? 1.5 : kit.wall.tile || 2 });
                 for (const s of [-1, 1]) F.B(stone, s > 0 ? hw : -hw - th2, s > 0 ? hw + th2 : -hw, 0, vv - th2, y0 - 0.1, y0 + dh + 0.5, { tile: 1.5 });
-                F.B(stone, -hw - th2, hw + th2, 0, vv - th2, y0 + dh, y0 + dh + 0.5, { tile: 1.5, bottom: true });
+                F.B(stone, -hw, hw, 0, vv - th2, y0 + dh, y0 + dh + 0.5, { tile: 1.5, bottom: true });     // (between the sides, not through them)
                 F.G(flags, -hw, hw, 0, vv, y0, 2, 0.8);
                 // a stone frame round the doorway on the square's side
-                for (const s of [-1, 1]) F.B(stone, s > 0 ? hw - 0.12 : -hw - 0.1, s > 0 ? hw + 0.1 : -hw + 0.12, -sq - 0.08, -sq + 0.02, y0, y0 + dh + 0.2, { tile: 1.5 });
-                F.B(stone, -hw - 0.1, hw + 0.1, -sq - 0.08, -sq + 0.02, y0 + dh, y0 + dh + 0.24, { tile: 1.5, bottom: true });
+                // (its sides up to the head, not through it; their outer edges 5 mm short of the head's, clear of the side of a low
+                // wall's post that can stand beside it)
+                // (and prouder than the kerb along the wall: as deep as it, their faces were one)
+                const fd = Math.max(0.08, (kit.trim ? kit.trim.d || 0 : 0) + 0.015);
+                for (const s of [-1, 1]) F.B(stone, s > 0 ? hw - 0.12 : -hw - 0.095, s > 0 ? hw + 0.095 : -hw + 0.12, -sq - fd, -sq + 0.02, y0, y0 + dh, { tile: 1.5 });
+                F.B(stone, -hw - 0.1, hw + 0.1, -sq - fd, -sq + 0.02, y0 + dh, y0 + dh + 0.24, { tile: 1.5, bottom: true });
                 // the doors, swung in against the vestibule's sides
                 for (const s of [-1, 1]) endLeaf(F, oak, strapM, s * (hw - 0.04), 0.06, y0, hw - 0.06, dh - 0.05, s > 0 ? Math.PI / 2 + 0.06 : Math.PI / 2 - 0.06, 0.1);
                 // through the vestibule's arch, the hall across the end: open both ways, lit from along it; in its far
@@ -4162,8 +4315,8 @@ NMM.Kit = (function () {
                         for (const s of [-1, 1]) endBanner(F, s * 1.2, v1, y0 + 3.0, 0.5, 1.6, red, gold);
                     }
                 });
-                // the arch into the hall: its sides from the vestibule's walls in to the opening, and the stone over it
-                for (const s of [-1, 1]) F.B(stone, s > 0 ? aw : -hw - th2, s > 0 ? hw + th2 : -aw, vv - th2, vv, y0 - 0.1, y0 + hallH + 0.3, { tile: 1.5 });
+                // the arch into the hall: the stone over it (its sides are the hall's own near walls: endOnward; built here
+                // as well, the two were one, in stripes)
                 F.B(stone, -aw, aw, vv - th2, vv, y0 + dh, y0 + hallH + 0.3, { tile: 1.5, bottom: true });
                 if (outside) {
                     // the keep round it: beside the vestibule from the ground up, solid over the vestibule and the hall and
@@ -4171,7 +4324,7 @@ NMM.Kit = (function () {
                     // banners, a lantern
                     const back = F.turn.v1 + th2;
                     for (const s of [-1, 1]) F.B(stone, s > 0 ? hw + th2 : -kw, s > 0 ? kw : -hw - th2, 0, vv - th2, wallFoot, keepTop, { tile: 1.5 });
-                    F.B(stone, -kw, kw, 0, vv - th2, y0 + dh + 0.5, keepTop, { tile: 1.5 });
+                    F.B(stone, -hw - th2, hw + th2, 0, vv - th2, y0 + dh + 0.5, keepTop, { tile: 1.5 });     // (between the sides beside it, not through them)
                     F.B(stone, -kw, kw, vv - th2, back, y0 + hallH + 0.3, keepTop, { tile: 1.5 });
                     F.B(stone, -kw, kw, back, kd, wallFoot, keepTop, { tile: 1.5 });
                     F.B(stone, -kw, kw, 0, back, wallFoot, y0 - 0.03, { tile: 1.5 });
@@ -4199,11 +4352,13 @@ NMM.Kit = (function () {
                 // on across its end
                 endTorch(F, ow, 1.45, y0 + 1.85, -1, 0, 1.8);
                 F.turn = endOnward(F, { v: v0, w: 1.25, hw: ow, y: y0, h: dh, th: th2, wall: stoneW, floor: flags, col: '#ffc070', k: 1.8, wtile: 1.5, narrow: false });
-                for (const s of [-1, 1]) F.B(shelf, s > 0 ? ow : -hw - 0.05, s > 0 ? hw + 0.05 : -ow, -sq, 0.45, y0, y0 + H, { tile: 2.6 });
-                F.B(shelf, -ow, ow, -sq, 0.45, y0 + dh, y0 + H, { tile: 2.6 });
+                // (its sides to the wall's cut ends, not on into the wall, and 5 mm proud of its face: lapping it, or with the
+                // ends of the strips round the cut ends in its face, their faces were one, in stripes)
+                for (const s of [-1, 1]) F.B(shelf, s > 0 ? ow : -hw, s > 0 ? hw : -ow, -sq - 0.005, 0.45, y0, y0 + H, { tile: 2.6 });
+                F.B(shelf, -ow, ow, -sq - 0.005, 0.45, y0 + dh, y0 + H, { tile: 2.6 });
                 for (const s of [-1, 1]) F.B(stoneW, s > 0 ? ow : -ow - th2, s > 0 ? ow + th2 : -ow, 0.45, v0 - th2, y0 - 0.1, y0 + dh + 0.3, { tile: 1.5 });
                 F.B(stoneW, -ow - th2, ow + th2, 0.45, v0 - th2, y0 + dh, y0 + dh + 0.3, { tile: 1.5, bottom: true });
-                F.G(flags, -ow, ow, -0.05, v0, y0, 2, 0.6);
+                F.G(flags, -ow, ow, 0, v0, y0, 2, 0.6);            // (from where the square's floor stops)
                 // the bookcase door, swung in on its hinge back against the passage's side
                 const a = 1.42, c = Math.cos(a), s2 = Math.sin(a);
                 F.O(shelf, -ow + c * 0.64, 0.5 + s2 * 0.64, y0 + dh / 2, a, 0.64, dh / 2 - 0.02, 0.14);
@@ -4219,13 +4374,14 @@ NMM.Kit = (function () {
                 F.light(0.1, 1.55, y0 + 1.5, '#ffb060', 1.4, 4);
                 F.turn = endOnward(F, { v: v0, w: 1.25, hw: ow, y: y0, h: dh, th: th2, wall: stoneW, floor: flags, col: '#ffb060', k: 1.6, wtile: 1.5, narrow: false, side: F.free(1, -1) || !F.free(1, 1) ? -1 : 1 });
                 for (const s of [-1, 1]) {
-                    F.B(lowM, s > 0 ? ow : -hw - 0.05, s > 0 ? hw + 0.05 : -ow, -sq, 0.35, y0, y0 + dadoH, { tile: 1.1 });
-                    F.B(upM, s > 0 ? ow : -hw - 0.05, s > 0 ? hw + 0.05 : -ow, -sq, 0.35, y0 + dadoH, y0 + H, { tile: 1.5 });
+                    // (to the wall's cut ends, not on into the wall: lapping it, their faces were one, in stripes)
+                    F.B(lowM, s > 0 ? ow : -hw, s > 0 ? hw : -ow, -sq, 0.35, y0, y0 + dadoH, { tile: 1.1 });
+                    F.B(upM, s > 0 ? ow : -hw, s > 0 ? hw : -ow, -sq, 0.35, y0 + dadoH, y0 + H, { tile: 1.5 });
                 }
                 F.B(upM, -ow, ow, -sq, 0.35, y0 + dh, y0 + H, { tile: 1.5 });
                 for (const s of [-1, 1]) F.B(stoneW, s > 0 ? ow : -ow - th2, s > 0 ? ow + th2 : -ow, 0.35, v0 - th2, y0 - 0.1, y0 + dh + 0.3, { tile: 1.5 });
                 F.B(stoneW, -ow - th2, ow + th2, 0.35, v0 - th2, y0 + dh, y0 + dh + 0.3, { tile: 1.5, bottom: true });
-                F.G(flags, -ow, ow, -0.05, v0, y0, 2, 0.6);
+                F.G(flags, -ow, ow, 0, v0, y0, 2, 0.6);            // (from where the square's floor stops)
                 // the panel, swung in on its hinge at the passage's right side: the gallery's wall on it (wainscot below,
                 // damask above), its portrait in a gold frame on the face that was the gallery's
                 const a = Math.PI - 1.15, c = Math.cos(a), s2 = Math.sin(a), hu = ow - 0.02, hv = -sq + 0.05, pw = 2 * ow - 0.04, t2 = 0.05;
@@ -4262,14 +4418,16 @@ NMM.Kit = (function () {
                     F.B(side, s > 0 ? hw : -hw - 0.35, s > 0 ? hw + 0.35 : -hw, 0, vb, bot, y0 + H + 0.1, { tile: 1.5 });
                     F.B(side, s > 0 ? hw : -hw - 0.35, s > 0 ? hw + 0.35 : -hw, vb, len, bot, yb - 0.1, { tile: 1.5 });
                 }
-                F.B(side, -hw - 0.35, hw + 0.35, vb, len, over - 0.01, y0 + H + 0.1, { tile: 1.5 });
+                F.B(side, -hw - 0.35, hw + 0.35, vb, len, over, y0 + H + 0.1, { tile: 1.5 });       // (on the hall's roof, not lapping it: their faces were one, in stripes)
                 F.B(EW('#4a3030', ceil ? ceil.mat : kit.wall.mat), -hw - 0.35, hw + 0.35, 0, len, y0 + H, y0 + H + 0.1, { tile: 3, bottom: true });
                 for (let i = 0; i < n; i++) {
                     const v0 = i * tr, ty = y0 - rr * (i + 1);
                     F.B(marble, -hw, hw, v0, v0 + tr, bot, ty, { tile: 1 });
-                    F.B(red, -0.62, 0.62, v0 - 0.01, v0 + tr, ty - 0.004, ty + 0.012);
-                    F.B(red, -0.62, 0.62, v0 - 0.012, v0 + 0.004, ty, ty + rr);
-                    for (const s of [-1, 1]) F.B(gold, s * 0.62 - 0.025, s * 0.62 + 0.025, v0 - 0.014, v0 + tr, ty, ty + 0.016);
+                    F.B(red, -0.62, 0.62, v0 - 0.01, v0 + tr + 0.004, ty - 0.003, ty + 0.012);        // (its back over the riser below, not in the step's)
+                    // (the riser's top 3 mm under the step above, the gold edges 4 mm proud of the red: level with the floor at
+                    // the top, 2 mm apart, they showed through each other)
+                    F.B(red, -0.62, 0.62, v0 - 0.012, v0 + 0.004, ty, ty + rr - 0.003);
+                    for (const s of [-1, 1]) F.B(gold, s * 0.62 - 0.025, s * 0.62 + 0.025, v0 - 0.016, v0 + tr, ty, ty + 0.016);
                     for (const s of [-1, 1]) F.C(gold, s * (hw - 0.12), v0 + tr / 2, 0.025, ty, ty + 0.88, null, 6);
                 }
                 for (const s of [-1, 1]) {
@@ -4312,13 +4470,13 @@ NMM.Kit = (function () {
                 for (const s of [-1, 1]) F.B(stone, s > 0 ? ow : -endHW - 0.25, s > 0 ? endHW + 0.25 : -ow, -0.02, cv - Math.sqrt(R0 * R0 - (endHW + 0.25) * (endHW + 0.25)) + 0.15, base, wallTop, { tile: 1.6 });
                 F.B(stone, -ow, ow, -0.02, 0.5, y0 + dh, wallTop, { tile: 1.6, bottom: true });
                 // the cone roof and its finial
-                F.K(slate, 0, cv, wallTop - 0.05, 0, cv, wallTop + 3.0, R0 + 0.35, 28);
+                F.K(slate, 0, cv, wallTop - 0.05, 0, cv, wallTop + 3.0, R0 + 0.35, 28, true);
                 F.S(EM('#c9a03a'), 0, cv, wallTop + 3.05, 0.12, 1);
                 // inside: the turret's floor below the door, the landing in the doorway, the steps down to the floor, the
                 // ceiling under the cone
                 const inner = (r, y) => { const pts = [[0, cv]]; for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2; pts.push([Math.cos(a) * r, cv + Math.sin(a) * r]); } F.F(stone, pts, y); };
-                inner(R0 - 0.02, fl);
-                F.B(stone, -ow, ow, -0.02, 0.6, fl, y0, { tile: 1 });
+                inner(R0 - 0.02, fl - 0.004);        // (a hair under the passage's floor where they meet)
+                F.B(stone, -ow, ow, 0, 0.6, fl, y0, { tile: 1 });          // (from where the square's floor stops)
                 const nS = 9, sl = 2.7;
                 for (let i = 0; i < nS; i++) F.B(stone, -0.75, 0.75, 0.6 + i * sl / nS, 0.6 + (i + 1) * sl / nS, fl, y0 - (y0 - fl) * (i + 1) / (nS + 1), { tile: 1 });
                 inner(R0 - 0.02, wallTop - 0.35);
@@ -4328,7 +4486,7 @@ NMM.Kit = (function () {
                 for (let k = 0; k < 4; k++) F.B(stone, -dw, dw, pv + k * 0.3, k === 3 ? tv : pv + (k + 1) * 0.3, fl - pr - 0.3, fl - pr * (k + 1) / 4, { tile: 1 });
                 F.R(stone, -dw, dw, door - 0.05, tv - 0.25, dtop, 1.6, 0.5);
                 F.B(stone, -dw - pth, dw + pth, door - 0.05, tv - 0.25, dtop + 0.004, dtop + 0.3, { tile: 1.6 });
-                F.B(stone, -dw - pth, dw + pth, tv - 0.25, tv, fl - pr + 2.3 + 0.29, dtop + 0.3, { tile: 1.6, bottom: true });
+                F.B(stone, -dw - pth, dw + pth, tv - 0.25, tv, fl - pr + 2.3 + 0.3, dtop + 0.3, { tile: 1.6, bottom: true });     // (on the way on's roof, not lapping it)
                 // the door, open toward the square on its left hinge
                 endLeaf(F, oak, strapM, -ow, -0.03, y0, 2 * ow - 0.04, dh - 0.03, -Math.PI / 2 - 0.08, 0.08);
                 F.area(-R0 - 0.4, R0 + 0.4, 0, cv + R0 + 0.4);
@@ -4363,7 +4521,7 @@ NMM.Kit = (function () {
                 lmParts.push({ tick: (t, dt, calm) => { flag.rotation.y = calm ? 0.1 * Math.sin(t * 0.3) : 0.26 * Math.sin(t * 0.55) + 0.06 * Math.sin(t * 3.1 + 0.6 * Math.sin(t * 1.3)); } });
                 for (const s of [-1, 1]) {
                     const lu = s * (hw + 0.15), lv = len - 0.2, ly = top + 1.15;
-                    F.B(ironM, lu - 0.12, lu + 0.12, lv - 0.12, lv + 0.12, ly - 0.24, ly - 0.2);
+                    F.B(ironM, lu - 0.12, lu + 0.12, lv - 0.12, lv + 0.12, ly - 0.235, ly - 0.195);        // (5 mm over the wall it stands on)
                     F.S(glow(contrast ? '#ffffff' : '#ffd08a'), lu, lv, ly, 0.1, 1.3, true);
                     if (!contrast && api.halo) { const p = F.P(lu, lv); api.halo(p[0], ly, p[1], 1.2, '#ffb860', true); }
                     F.light(lu * 0.6, lv, ly, '#ffb060', 1.8, 5.5);
@@ -4397,7 +4555,7 @@ NMM.Kit = (function () {
                 // the front: round the door below, round the two upstairs windows, and over them
                 F.B(cream, -kw, -dw, 0, 0.3, gy, wy0, { tile: 3 });
                 F.B(cream, dw, kw, 0, 0.3, gy, wy0, { tile: 3 });
-                F.B(cream, -dw, dw, 0, 0.3, y0 + dh, wy0, { tile: 3 });
+                F.B(cream, -dw, dw, 0, 0.3, y0 + dh, wy0, { tile: 3, bottom: true });       // (its underside over the doorway)
                 F.B(cream, -kw, -wc - ww, 0, 0.3, wy0, wy1, { tile: 3 });
                 F.B(cream, -wc + ww, wc - ww, 0, 0.3, wy0, wy1, { tile: 3 });
                 F.B(cream, wc + ww, kw, 0, 0.3, wy0, wy1, { tile: 3 });
@@ -4407,16 +4565,18 @@ NMM.Kit = (function () {
                     F.B(glow(contrast ? '#ffffff' : '#ffd890'), u0, u1, 0.2, 0.24, wy0, wy1);
                     F.B(white, u0 - 0.06, u1 + 0.06, -0.06, 0.02, wy0 - 0.06, wy0);
                     F.B(white, u0 - 0.06, u1 + 0.06, -0.06, 0.02, wy1, wy1 + 0.06);
-                    F.B(white, s * wc - 0.03, s * wc + 0.03, -0.03, 0.02, wy0, wy1);
+                    F.B(white, s * wc - 0.03, s * wc + 0.03, -0.035, 0.02, wy0, wy1);          // (a little prouder than the bar across it)
                     F.B(white, u0 - 0.02, u1 + 0.02, -0.03, 0.02, (wy0 + wy1) / 2 - 0.025, (wy0 + wy1) / 2 + 0.025);
                     F.B(EM('#8a5a3a'), u0 - 0.02, u1 + 0.02, -0.28, 0.0, wy0 - 0.24, wy0 - 0.07);
                     for (let k = 0; k < 4; k++) F.S(glow(contrast ? '#ffffff' : ['#e85a7a', '#f2c84a', '#ffffff', '#c86ad8'][k]), u0 + 0.12 + k * (u1 - u0 - 0.24) / 3, -0.14, wy0 - 0.03, 0.09, 0.8, false);
                 }
                 for (const s of [-1, 1]) F.B(cream, s > 0 ? kw - 0.3 : -kw, s > 0 ? kw : -kw + 0.3, 0.3, kd, gy, eave, { tile: 3 });
-                F.B(cream, -kw, kw, kd - 0.3, kd, gy, eave, { tile: 3 });
+                F.B(cream, -kw + 0.3, kw - 0.3, kd - 0.3, kd, gy, eave, { tile: 3 });          // (between its sides, not through them)
                 // the door frame, the threshold, the door open into the hall, the mat, the pots, the porch lamp
-                for (const s of [-1, 1]) F.B(white, s > 0 ? dw : -dw - 0.1, s > 0 ? dw + 0.1 : -dw, -0.05, 0.02, y0, y0 + dh + 0.1);
-                F.B(white, -dw - 0.1, dw + 0.1, -0.05, 0.02, y0 + dh, y0 + dh + 0.12);
+                // (the jambs up to the head and a centimetre into the doorway, the head on them in front of the wall: lapping
+                // the wall and each other in its plane, their faces and its were one, in stripes)
+                for (const s of [-1, 1]) F.B(white, s > 0 ? dw - 0.01 : -dw - 0.1, s > 0 ? dw + 0.1 : -dw + 0.01, -0.05, 0.02, y0, y0 + dh);
+                F.B(white, -dw - 0.1, dw + 0.1, -0.05, 0, y0 + dh, y0 + dh + 0.12, { bottom: true });
                 F.B(EM('#8a6a4a'), -dw, dw, -0.02, 0.31, y0 - 0.06, y0 + 0.01);
                 endLeaf(F, EM('#2f8a8a'), null, dw - 0.02, 0.32, y0 + 0.01, 2 * dw - 0.06, dh - 0.03, Math.PI / 2 + 0.25, 0.06);
                 F.B(EM('#7a5a3a'), -0.5, 0.5, -sq, -0.02, y0, y0 + 0.02);
@@ -4448,7 +4608,8 @@ NMM.Kit = (function () {
                 const stone = EG('#9a968a', kit.stone || 'pirate/mat-mossystone'), rock = EW('#6f6a5a', 'pirate/mat-searock');
                 const landAt = (u, v) => { const p = F.P(u, v); return !I || I.land.has(key(Math.floor(p[0] / CELL), Math.floor(p[1] / CELL))); };
                 // the landing: flagstones out to the cliff's edge
-                F.B(stone, -2.6, 2.6, 0, CELL, gy - 0.4, y0, { tile: 1.5 });
+                // (its edge a little proud of the cliff's face: in its plane, the two showed through each other)
+                F.B(stone, -2.6, 2.6, 0, CELL + 0.015, gy - 0.4, y0, { tile: 1.5 });
                 // the steps go down along the cliff's face where it runs straight on beside the landing (else straight down it)
                 const side = landAt(4.4, CELL - 1) && !landAt(4.4, CELL + 1) ? 1 : landAt(-4.4, CELL - 1) && !landAt(-4.4, CELL + 1) ? -1 : 0;
                 const rise = 0.3, n = Math.max(4, Math.round((y0 - sea - 0.25) / rise));
@@ -4492,7 +4653,7 @@ NMM.Kit = (function () {
                     F.B(rockW, s > 0 ? out : -out - 1.2, s > 0 ? out + 1.2 : -out, len - 0.4, len + 0.3, y0 - 1, roof1 + 1.5, { tile: 2.2 });
                 }
                 F.Q(rockW, [[-hw - 0.2, 0, roof0], [hw + 0.2, 0, roof0], [out + 0.2, len, roof1], [-out - 0.2, len, roof1]], 2.2);
-                F.B(rockW, -out - 1.2, out + 1.2, len - 0.4, len + 0.3, roof1 - 0.3, roof1 + 1.5, { tile: 2.2 });
+                F.B(rockW, -out, out, len - 0.4, len + 0.3, roof1 - 0.3, roof1 + 1.5, { tile: 2.2 });      // (between the two sides, not through them)
                 F.B(rockW, -hw - 0.3, hw + 0.3, -0.05, 0.3, y0 + H - ceilRough - 0.16, roof0 + 0.25, { tile: 2.2 });
                 for (const [ru, rv, rr] of [[-1.5, 1.4, 0.45], [1.7, 2.3, 0.55], [-2.3, 3.0, 0.5]]) F.S(rockW, ru, rv, sandY(rv), rr, 0.7);
                 F.G(sandM, -7, 7, 0, len + 4.5, (u, v) => sandY(v), 2, 1);
@@ -4545,7 +4706,8 @@ NMM.Kit = (function () {
         const endJambs = (F, kind, c) => {
             if (SELF_FRAMED[kind] || !(c > 0.05)) return;
             const jm = mat(kit.wall.mat, PLAIN.wall, 'end'), hw = endHW, v0 = -c + Math.min(c - 0.03, Math.max(0.03, rough + 0.02));
-            for (const s of [-1, 1]) F.B(jm, s > 0 ? hw : -(2 - c) + 0.01, s > 0 ? 2 - c - 0.01 : -hw, v0, -0.005, wallFoot, y0 + H, { tile: kit.wall.tile || 2 });
+            // (their faces to the opening 5 mm back from the wall's own cut ends: in one plane, the two showed through each other)
+            for (const s of [-1, 1]) F.B(jm, s > 0 ? hw + 0.005 : -(2 - c) + 0.01, s > 0 ? 2 - c - 0.01 : -hw - 0.005, v0, -0.005, wallFoot, y0 + H, { tile: kit.wall.tile || 2 });
         };
         // Where your feet go walking out through a way in or out, and back in through it (world.js walkOut / walkIn;
         // Turn Around at a start takes you back the way you came, for example back across the beach to the ship;
@@ -4811,7 +4973,11 @@ NMM.Kit = (function () {
             }
             if (kind === 'cones') {
                 const om = mat(null, contrast ? '#ffffff' : '#ff7a1a');
-                for (const [ox, oz] of [[0, 0], [0.42, 0.15], [-0.2, 0.4]].slice(0, 2 + Math.floor(rnd() * 2))) {
+                // (the others spread out toward the middle of its square or passage: toward its corner's walls, they stood
+                // half in the kerb)
+                const sx = Math.sign(Math.floor(x / CELL) * CELL + 2 - x) || 1, sz = Math.sign(Math.floor(z / CELL) * CELL + 2 - z) || 1;
+                for (const [ox0, oz0] of [[0, 0], [0.42, 0.15], [-0.2, 0.4]].slice(0, 2 + Math.floor(rnd() * 2))) {
+                    const ox = ox0 * sx, oz = oz0 * sz;
                     box(mat(null, '#2a2a2a'), x + ox - 0.2, y0, z + oz - 0.2, x + ox + 0.2, y0 + 0.04, z + oz + 0.2, 1, ck);
                     cone(om, [x + ox, y0 + 0.04, z + oz], [x + ox, y0 + 0.7, z + oz], 0.16, 10, ck);
                 }
@@ -4973,8 +5139,9 @@ NMM.Kit = (function () {
                     f -= 0.2;
                 }
                 const top = y0 + dh, fr = metal ? plainM('#5d6775') : woodM(), dm = mat(D.mat || null, D.color), dark = plainM(metal ? '#2c333d' : '#2e2014');
-                F.B(fr, f - 0.12, F.back + 0.02, L - j, L, y0, top + j);
-                F.B(fr, f - 0.12, F.back + 0.02, R, R + j, y0, top + j);
+                // (the jambs up to the head, not through it: their faces and its were one, in stripes)
+                F.B(fr, f - 0.12, F.back + 0.02, L - j, L, y0, top);
+                F.B(fr, f - 0.12, F.back + 0.02, R, R + j, y0, top);
                 F.B(fr, f - 0.12, F.back + 0.02, L - j, R + j, top, top + j);
                 F.B(dm, f - 0.05, F.back + 0.02, L, R, y0, top);
                 if (metal) {
@@ -5245,7 +5412,7 @@ NMM.Kit = (function () {
             desk: function (F) {
                 const wm = woodM(), da = F.foot - 0.78, dd = 0.42, w = 0.78, ty = y0 + 0.78;
                 F.B(wm, da - dd / 2, da + dd / 2, -w, w, ty - 0.06, ty);
-                F.B(wm, da - dd / 2 + 0.03, da - dd / 2 + 0.07, -w + 0.04, w - 0.04, y0 + 0.05, ty - 0.06);
+                F.B(wm, da - dd / 2 + 0.03, da - dd / 2 + 0.07, -w + 0.12, w - 0.12, y0 + 0.05, ty - 0.06);      // (between its legs: out to their sides, their faces were one)
                 for (const sl of [-1, 1]) F.B(wm, da - dd / 2 + 0.03, da + dd / 2 - 0.03, sl * (w - 0.08) - 0.04, sl * (w - 0.08) + 0.04, y0, ty - 0.06);
                 const COLS = ['#7a2a22', '#2a4a6a', '#2f5a34', '#8a6a2a', '#5a2a5a'];
                 let y = ty;
@@ -5265,14 +5432,14 @@ NMM.Kit = (function () {
                 for (const [y, w] of [[0.95, 0.32], [1.08, 0.22], [1.21, 0.12]]) F.B(glow(contrast ? '#ffff66' : '#6aff9a'), a - 0.21, a - 0.205, l0 - 0.16, l0 - 0.16 + w, y0 + y, y0 + y + 0.07, { flat: true });
                 F.S(glow(contrast ? '#ffff66' : '#ffd84a'), a - 0.05, l0, y0 + 1.5, 0.07, 1, true);
                 F.T(dark, a - 0.2, l0 + 0.2, y0 + 0.5, F.foot - 0.5, 0.0, y0 + 0.62, 0.025);
-                F.B(plainM(contrast ? '#ffffff' : '#ffd84a'), F.foot - 0.75, F.foot - 0.05, -0.4, 0.75, y0, y0 + 0.02);
+                F.B(plainM(contrast ? '#ffffff' : '#ffd84a'), F.foot - 0.75, F.foot - 0.05, -0.4, 0.75, y0, y0 + 0.012);     // (under the shadow, 2 cm up)
                 return { a: F.foot - 0.42, l: 0.24 };
             },
             /** A map board on two posts (paths and places, no words): whoever is lost stands by it. */
             kiosk: function (F) {
                 const pm = plainM(contrast ? '#ffffff' : '#5d6775'), l0 = -0.5, a = F.foot - 0.3;
                 for (const dl of [-0.48, 0.48]) F.B(pm, a - 0.04, a + 0.04, l0 + dl - 0.04, l0 + dl + 0.04, y0, y0 + 1.85);
-                F.B(pm, a - 0.06, a + 0.04, l0 - 0.55, l0 + 0.55, y0 + 0.95, y0 + 1.8);
+                F.B(pm, a - 0.06, a + 0.03, l0 - 0.55, l0 + 0.55, y0 + 0.95, y0 + 1.8);         // (the posts a centimetre proud of its back: flush, the two backs showed through each other)
                 const fa = a - 0.07;
                 F.B(glow(contrast ? '#000000' : '#d8eef0'), fa, a - 0.06, l0 - 0.48, l0 + 0.48, y0 + 1.0, y0 + 1.75, { flat: true });
                 const ink = glow(contrast ? '#ffffff' : '#4a8ad8');
@@ -5298,7 +5465,7 @@ NMM.Kit = (function () {
             pad: function (F) {
                 const a = F.foot - 0.45, mm = plainM(contrast ? '#ffffff' : '#7a8696'), hg = glow(contrast ? '#ffff66' : '#7fe8ff');
                 F.C(mm, a, 0, 0.62, y0, y0 + 0.12, mm, 24);
-                F.T(hg, a, 0, y0 + 0.12, a, 0, y0 + 0.135, 0.5, 0.5, hg, 24);
+                F.T(hg, a, 0, y0 + 0.118, a, 0, y0 + 0.135, 0.5, 0.5, hg, 24);     // (its foot just inside the pad)
                 const l0 = -F.sfoot + 0.3;
                 F.B(plainM('#5d6775'), F.foot - 0.35, F.foot - 0.05, l0 - 0.22, l0 + 0.22, y0, y0 + 0.95);
                 F.B(hg, F.foot - 0.36, F.foot - 0.35, l0 - 0.16, l0 + 0.16, y0 + 0.6, y0 + 0.85, { flat: true });
@@ -5308,7 +5475,8 @@ NMM.Kit = (function () {
             shelf: function (F) {
                 const sm = hedge ? woodM() : plainM(contrast ? '#ffffff' : '#c8ccd4'), a0 = F.foot - 0.34, a1 = F.foot - 0.02, l0 = 0.0, l1 = F.sfoot - 0.05;
                 for (const l of [l0, l1 - 0.05]) F.B(sm, a0, a1, l, l + 0.05, y0, y0 + 1.9);
-                for (const y of [0.05, 0.65, 1.25, 1.85]) F.B(sm, a0, a1, l0, l1, y0 + y, y0 + y + 0.04);
+                // (the shelves between the uprights, not through them)
+                for (const y of [0.05, 0.65, 1.25, 1.85]) F.B(sm, a0, a1, l0 + 0.05, l1 - 0.05, y0 + y, y0 + y + 0.04);
                 const C = ['#e85a5a', '#4a8ad8', '#f2d040', '#7ac85a'];
                 F.B(plainM(contrast ? '#ffffff' : C[0]), a0 + 0.06, a1 - 0.06, l0 + 0.15, l0 + 0.35, y0 + 1.29, y0 + 1.5);
                 F.C(plainM(contrast ? '#ffffff' : C[1]), (a0 + a1) / 2, l1 - 0.3, 0.07, y0 + 1.89, y0 + 2.04, plainM('#ffffff'), 10);
@@ -5441,7 +5609,8 @@ NMM.Kit = (function () {
         function bucketAt(x, z, ck, wet) {
             const wood = mat(kit.barrel || null, contrast ? '#ffffff' : '#7a5232'), water = plainM(contrast ? '#ffffff' : '#3f6f86'), pts = [];
             for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2, r = 0.5 + 0.08 * Math.sin(i * 2.3); pts.push([x + Math.cos(a) * r + 0.06, y0 + 0.006, z + Math.sin(a) * r * 0.85]); }
-            piece(plainM(contrast ? '#2a2a2a' : wet || '#3a2a1c'), pts, ck, 0, null, null);
+            // (in a fan from its middle: its edge goes in and out, and fanned from a point on it the triangles folded over)
+            piece(plainM(contrast ? '#2a2a2a' : wet || '#3a2a1c'), [[x + 0.06, y0 + 0.006, z]].concat(pts, [pts[0]]), ck, 0, null, null);
             tube(wood, [x, y0, z], [x, y0 + 0.38, z], 0.2, 0.24, 14, ck);
             tube(wood, [x, y0 + 0.38, z], [x, y0 + 0.3, z], 0.235, 0.226, 14, ck);          // (its inside, down to the water)
             for (const y of [0.06, 0.3]) tube(ironM, [x, y0 + y, z], [x, y0 + y + 0.035, z], 0.21 + y * 0.105, 0.21 + (y + 0.035) * 0.105, 14, ck);
@@ -5733,7 +5902,7 @@ NMM.Kit = (function () {
              * over it and the flue up through the deck. The stew pot stands on the hearth stone, over its fire.
              */
             hearth: B => {
-                const P = B.P, ck = B.ck, u = P.u, hw = 0.8, top = y0 + 0.22;
+                const P = B.P, ck = B.ck, u = P.u, hw = 0.8, top = hearthTop;
                 const brick = mat(contrast ? null : 'space/mat-bricks', contrast ? '#ffffff' : '#8a4a32'), soot = plainM(contrast ? '#000000' : '#2a1e18'), iron = plainM(contrast ? '#ffffff' : '#3e3832');
                 const Bx = (m, u0, u1, v0, v1, ya, yb, o) => { const p = P.at(u0, v0, 0), q = P.at(u1, v1, 0); box(m, Math.min(p[0], q[0]), ya, Math.min(p[2], q[2]), Math.max(p[0], q[0]), yb, Math.max(p[2], q[2]), 1, ck, o); };
                 Bx(brick, u - hw, u + hw, -0.02, 0.8, y0, top);
@@ -6111,7 +6280,8 @@ NMM.Kit = (function () {
                 const pc = at(0.78, 0, 0);
                 poolAt(pc[0], pc[2], 0.46, ck, tid + '/floor-shallows', '#3a7a8a', null);
                 // the water falling: a moving sheet from the lip into the pool
-                const a = at(0.56, -0.17, 0), b = at(0.56, 0.17, 0);
+                // (just in front of the lip's face: in its plane, the water and the rock showed through each other)
+                const a = at(0.575, -0.17, 0), b = at(0.575, 0.17, 0);
                 flowSheet([a[0], a[2]], [b[0], b[2]], top - 0.02, y0 + 0.03, tid + '/floor-shallows');
                 // ferns
                 const fern = plainM(contrast ? '#ffffff' : '#4a8a36');
@@ -6330,7 +6500,23 @@ NMM.Kit = (function () {
         const frameM = metalRoom ? COL('#8f9aa6') : woodM();
         const roomCeilM = look.outdoor ? mat(RM.ceil || null, contrast ? '#000000' : '#d6d2ca') : null;
         const roomTopM = look.outdoor ? mat((GR && GR.top) || kit.wall.mat, PLAIN.wall) : null;
-        const placedRooms = [];         // { kind, cell, sight, parts: [[u0, u1, v0, v1, ya, yb]], light, door, lamp } (tests)
+        const placedRooms = [];         // { kind, cell, sight, parts: [[u0, u1, v0, v1, ya, yb]], light, door, lamp, walkin } (tests)
+        // The walk-in rooms' furnishings (js/render/room.js furnish), as the rooms are now (api.walkin(s, def): { visit,
+        // item }; without it, as they are before anything is taken): refurnish builds them again when that changes.
+        const walkins = [];
+        const itemArt = id => { const it = NMM.Errands && NMM.Errands.item ? NMM.Errands.item(tid, id) : null; return it && it.art ? it.art.replace(tid + '/', '') : null; };
+        function furnishIn(wk) {
+            const R = wk.R, now = (api.walkin && api.walkin(R.s, R.walkin)) || {};
+            const f = NMM.Room.furnish({ tid: tid, def: R.walkin, look: look, contrast: contrast, calm: !!api.calm, item: now.item || itemArt, visit: now.visit || null, w: 2 * wk.iw, d: 2 * wk.iw, h: roomH });
+            wk.group = f ? f.group : null;
+            wk.parts = [];
+            if (!f) return;
+            // (the room's frame, x across and z toward the doorway, turned to face the path)
+            f.group.position.set(R.cx, y0, R.cz);
+            f.group.rotation.y = Math.atan2(-DX[R.d], -DY[R.d]);
+            root.add(f.group);
+            wk.parts = f.parts.map(p => [p[0], p[1], -p[3], -p[2], y0 + p[4], y0 + p[5]]);
+        }
         const BOOKS = ['#7a2a22', '#2a4a6a', '#2f5a34', '#8a6a2a', '#5a2a5a', '#a0522d', '#c8b48a', '#3a3a5a'];
         const pickOf = (rr, a) => a[Math.floor(rr() * a.length)];
         const ROOMS = (function () {
@@ -6339,7 +6525,7 @@ NMM.Kit = (function () {
             function shelves(F, sg, v0, v1, fill, tall) {
                 const { B, Cy, rr, iw } = F, U = a => sg * a;
                 const fm = metalRoom ? metal() : wood();
-                const hgt = tall ? Math.min(roomH - 0.3, 2.7) : 1.95, d0 = iw - 0.42;
+                const hgt = tall ? Math.min(roomH - 0.3, 2.7) : 1.95, d0 = iw - 0.42, kt = kit.trim ? y0 + (kit.trim.h || 0) : null;
                 B(fm, U(iw - 0.03), U(iw), v0, v1, y0, y0 + hgt);                                         // its back
                 B(fm, U(d0), U(iw - 0.03), v0, v0 + 0.04, y0, y0 + hgt);                                  // its ends
                 B(fm, U(d0), U(iw - 0.03), v1 - 0.04, v1, y0, y0 + hgt);
@@ -6354,7 +6540,9 @@ NMM.Kit = (function () {
                             const bw = 0.035 + rr() * 0.04, bh = Math.min(gap - 0.06, 0.2 + rr() * 0.12), bd = 0.2 + rr() * 0.08;
                             if (v + bw > v1 - 0.06) break;
                             if (rr() < 0.06) { v += 0.08; continue; }                                    // a gap
-                            B(COL(pickOf(rr, BOOKS)), U(iw - 0.04 - bd), U(iw - 0.04), v, v + bw, by, by + bh);
+                            // (a book within a few millimetres as tall as the kerb along the wall behind: a little taller, clear of it)
+                            const bt = kt != null && Math.abs(by + bh - kt) < 0.004 ? by + bh + 0.008 : by + bh;
+                            B(COL(pickOf(rr, BOOKS)), U(iw - 0.04 - bd), U(iw - 0.04), v, v + bw, by, bt);
                             v += bw + 0.004;
                         } else if (fill === 'jars' || fill === 'bottles') {
                             const jar = fill === 'jars', r = jar ? 0.05 + rr() * 0.03 : 0.035 + rr() * 0.015, h = jar ? 0.1 + rr() * 0.1 : 0.14 + rr() * 0.08;
@@ -6551,6 +6739,8 @@ NMM.Kit = (function () {
                 store: F => { store(F, F.side, false); store(F, -F.side, true); },
                 bunks: F => { if (metalRoom) lockers(F, F.side, -0.6, 3); else chest(F, F.side, -0.35); shelves(F, -F.side, -0.6, 1.0, 'folded'); },
                 galley: F => { shelves(F, F.side, -0.6, 1.0, 'jars'); galley(F, -F.side); },
+                // (the castle's old kitchen, a walk-in room: its range is the scene, the picture on its hearth: SUPPORTS range)
+                kitchen: F => { shelves(F, F.side, -0.6, 1.0, 'jars'); galley(F, -F.side); },
                 study: F => { shelves(F, 1, -0.6, 1.0, 'books'); shelves(F, -1, -0.6, 1.0, 'books'); rug(F); },
                 library: F => { shelves(F, 1, -0.9, 1.6, 'books', true); shelves(F, -1, -0.9, 1.6, 'books', true); rug(F); },
                 potions: F => { shelves(F, F.side, -0.6, 1.0, 'bottles'); shelves(F, -F.side, -0.6, 1.0, 'jars'); },
@@ -6585,23 +6775,36 @@ NMM.Kit = (function () {
             if (RM.door !== 'cave') {
                 // The wall over the doorway (the path's own wall carrying on over it), a door frame round it on the path's
                 // side, and a threshold.
-                W(wallM, -w2, w2, -2 - hc, -2 + rc, y0 + doorH, y0 + H, wt, { bottom: true }, false);
-                const f0 = -2 - hc - 0.05, f1 = -2 - hc + 0.002;
-                W(frameM, -w2 - 0.13, -w2, f0, f1, y0, y0 + doorH + 0.13, 1, null, false);
-                W(frameM, w2, w2 + 0.13, f0, f1, y0, y0 + doorH + 0.13, 1, null, false);
-                W(frameM, -w2 - 0.13, w2 + 0.13, f0, f1, y0 + doorH, y0 + doorH + 0.13, 1, { bottom: true }, false);
+                // (5 mm proud of the path's walls: in their plane, the ends of the strips along them showed through it)
+                W(wallM, -w2, w2, -2 - hc - 0.005, -2 + rc, y0 + doorH, y0 + H, wt, { bottom: true }, false);
+                // (the frame prouder than the path's kerb and panelling rail it stands over: as deep as them, their faces
+                // and its were one, in stripes)
+                const f0 = -2 - hc - Math.max(0.05, trimD + 0.015, dado && dado.rail ? 0.065 : 0), f1 = -2 - hc;
+                // (the jambs up to the head, not through it)
+                W(frameM, -w2 - 0.13, -w2, f0, f1, y0, y0 + doorH, 1, null, false);
+                W(frameM, w2, w2 + 0.13, f0, f1, y0, y0 + doorH, 1, null, false);
+                W(frameM, -w2 - 0.13, w2 + 0.13, f0, f1, y0 + doorH - 0.003, y0 + doorH + 0.13, 1, { bottom: true }, false);     // (its underside 3 mm under the wall's)
                 W(frameM, -w2, w2, -2 - hc, -2 + rc, y0, y0 + 0.025, 1, null, false);
             }
+            if (look.outdoor || R.walkin) {
+                // a roof (it is a building): its ceiling inside, and closed over the top at the walls' height (a walk-in
+                // room's ceiling in its own texture, tiled as inside, indoors too)
+                const sh = shapes.get(k), wc = R.walkin && (R.walkin.look || {}).ceil;
+                const cm = wc ? mat(wc, PLAIN.wall, 'room') : look.outdoor ? roomCeilM : ceilM;
+                if (cm) slab(sh.rects[0], y0 + roomH, -1, cm, wc ? 3 : look.outdoor ? 2 : ceil.tile || 2, k, sh.faces, [0.55, 0.9], false, sh.rects);
+            }
             if (look.outdoor) {
-                // a roof (it is a building): its ceiling inside, and closed over the top at the walls' height
-                const sh = shapes.get(k);
-                slab(sh.rects[0], y0 + roomH, -1, roomCeilM, 2, k, sh.faces, [0.55, 0.9], false, sh.rects);
                 slab([R.cell.x * CELL, R.cell.y * CELL, R.cell.x * CELL + CELL, R.cell.y * CELL + CELL], y0 + H + 0.004, 1, roomTopM, kit.wall.tile || 2, k, [], [1, 1], false, []);
             }
-            drawLamp(R.lamp, RM.light, y0 + roomH);
+            drawLamp(R.lamp, R.light, y0 + roomH);
             const kind = (th.sights[R.s.id] || {}).room || null;
-            if (kind && ROOMS[kind]) ROOMS[kind](F);
-            placedRooms.push({ kind: kind, cell: k, sight: R.s.id, parts: parts, light: RM.light, door: RM.door, lamp: R.lamp, doorH: RM.door !== 'cave' ? doorH : null, roomH: roomH });
+            if (R.walkin) {
+                const wk = { R: R, iw: iw, group: null, parts: [] };
+                walkins.push(wk);
+                furnishIn(wk);
+                for (const p of wk.parts) parts.push(p);
+            } else if (kind && ROOMS[kind]) ROOMS[kind](F);
+            placedRooms.push({ kind: kind, cell: k, sight: R.s.id, parts: parts, light: R.light, door: RM.door, lamp: R.lamp, doorH: RM.door !== 'cave' ? doorH : null, roomH: roomH, walkin: !!R.walkin });
         }
 
         // Rock roofs: stalactites, well above head height.
@@ -6609,6 +6812,7 @@ NMM.Kit = (function () {
             const rm = rockM();
             for (const [k, sh] of shapes) {
                 const n = Math.floor(rnd() * 3);
+                if (walkinAt.has(k)) continue;
                 for (let i = 0; i < n; i++) {
                     const r = sh.rects[0], x = r[0] + 0.4 + rnd() * Math.max(0, r[2] - r[0] - 0.8), z = r[1] + 0.4 + rnd() * Math.max(0, r[3] - r[1] - 0.8);
                     const top = y0 + H + 0.05, len = Math.min(0.3 + rnd() * 0.5, H - ceilRough - 2.35);
@@ -6649,7 +6853,11 @@ NMM.Kit = (function () {
             land: land,     // what js/render/land.js stood round the maze (tests)
             roofAt: roofAt, // the underside of the roof at (x, z) (js/render/life.js hangs its bats there)
             /** The wall meshes (tests check they have no cracks). */
-            walls: [wallM.mesh, dadoM && dadoM.mesh].filter(Boolean)
+            walls: [wallM.mesh, dadoM && dadoM.mesh].filter(Boolean),
+            /** The walk-in rooms' furnishings built again, as the rooms are now (js/main.js: a thing taken, someone helped). */
+            refurnish: function () { for (const wk of walkins) { if (wk.group) NMM.Room.unfurnish(wk.group); furnishIn(wk); } },
+            /** Each frame: what moves in the walk-in rooms (the sea past a porthole, the stars, a blinking light). */
+            tick: function (dt) { for (const wk of walkins) if (wk.group) NMM.Room.tick(wk.group, dt); }
         };
     }
 

@@ -7,8 +7,8 @@
  *   - the time of day across a journey (morning at stage 1, golden light halfway through, and a bright storybook night
  *     by stage 10 with lanterns lit and stars out): the light, the painted sky, the haze and the lamps shift with how far
  *     the journey has got, so a place walked back to later shows the time it is now (grade). The Haunted Castle's story
- *     starts "under a big full moon", so its journey runs from twilight to deep night. Free Play and the Daily Maze keep
- *     each place's own painted time. Night stays bright and easy to see: the shade turns moonlit blue, never dark, and
+ *     starts "under a big full moon", so its journey runs from twilight to deep night. A maze outside a journey (the
+ *     tools' test mazes) keeps each place's own painted time. Night stays bright and easy to see: the shade turns moonlit blue, never dark, and
  *     the lamps glow brighter;
  *   - stars at night, a slow layer of thin cloud drifting over the painted sky (the painted hills stay still), and
  *     weather on some stages: rain on the water at the docks, snow at the castle, a meteor shower among the asteroids
@@ -65,7 +65,7 @@ NMM.Life = (function () {
     /** The time a journey's first and last mazes are at (the castle's story starts at night: "under a big full moon";
      *  its first maze shows its own painted night, and the night deepens from there: an earlier time paled its sky). */
     const SPAN = { pirate: [0, 1], space: [0, 1], castle: [0.88, 1] };
-    /** Weather on some stages (0-based campaign stage numbers; Free Play and the Daily Maze: one maze in three there). */
+    /** Weather on some stages (0-based stage numbers; a maze outside a journey, as the tools build: one in three). */
     const WEATHER = { docks: { kind: 'rain', stages: [1] }, courtyard: { kind: 'snow', stages: [1] }, tower: { kind: 'snow', stages: [8, 9] }, asteroids: { kind: 'meteors', stages: [4, 5] } };
     /** How weather changes the light (multipliers, as DAY's). */
     const OVERCAST = { rain: { amb: [0.94, 0.96, 1.0], sun: [0.55, 0.57, 0.6], sky: [0.74, 0.78, 0.86], fog: [0.84, 0.88, 0.94] }, snow: { amb: [1.04, 1.05, 1.1], sun: [0.9, 0.92, 1], sky: [0.92, 0.94, 1.0], fog: [1.06, 1.08, 1.12] } };

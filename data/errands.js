@@ -17,8 +17,7 @@
  *           art (assets/art/<theme>/item-<art>, default its id), look (what the picture shows: tools/art-jobs.cjs paints
  *           the missing ones), use (what it is for, said on the Items page), info: true for something you are told
  *           and know (it is never handed over, and needs no picture: the bag shows its word).
- *   keepers who of the adventure's characters can stand in a way out (a Free Play errand's last person stands there
- *           when they can: js/game/errands.js freeShape).
+ *   keepers who of the adventure's characters can stand in a way out (a stage's exit keeper is one of them).
  *   animals who of the adventure's characters are animals. Animals don't talk (only people, robots, ghosts and the
  *           like have voice-overs): their own sound plays, then every line of theirs is narration of what they do and
  *           what they want, naming them first ("The cross crab sighs and snaps its claws."). They still
@@ -34,8 +33,10 @@
  *   stages  one per campaign stage (in order):
  *             problem  Guided's briefing: what is going on here (Explore finds out by exploring);
  *             steps    in order. A step is someone at the end of a side way (`who`: a character of that place, at
- *                      home), a stall you walk past (`at`: a travel scene of that place), or things lying about on side
- *                      ways (`find`: the thing; count: how many, default 1; picked up as you walk over them). takes:
+ *                      home; with room: standing in that walk-in room of data/rooms.js instead, on the wall whose
+ *                      `who` they are), a stall you walk past (`at`: a travel scene of that place), or things lying about on side
+ *                      ways (`find`: the thing; count: how many, default 1; picked up as you walk over them; room: a
+ *                      walk-in room of data/rooms.js it is kept in, taken from inside). takes:
  *                      what they need; gives: what they hand over (or tell); later: true when it is for a later maze.
  *                      say: said when it happens; wants: said when you come without what they need; todo: Guided's
  *                      line for it (Explore hears no to-do lines);
@@ -49,9 +50,6 @@
  *                      boat with no oars - what is said tells you, so even little logical things like that are
  *                      accounted for); locked /
  *                      opens: what is said.
- *   free    Free Play and the Daily Maze, per place: small errands inside one maze (nothing carries over): problem and
- *           steps as above; use / names: what a thing is for, and what it is called, in that little story (the Items
- *           page and the bag say these instead).
  */
 
 window.NMM = window.NMM || {};
@@ -90,10 +88,10 @@ NMM.ErrandData = {
                 sleepy: {
                     coin: 'I was dreaming about gold. Then I saw a real gold coin, off down a side way!',
                     rustykey: 'Huh? Something rusty went clinking past me. A little key, I think. Down a side way!',
-                    biscuits: 'Mmm, biscuits... I can smell ship\'s biscuits, down a side way. Too sleepy to fetch them.'
+                    biscuits: 'Mmm, biscuits... I can smell ship\'s biscuits, in the galley. Too sleepy to fetch them.'
                 },
                 cook: {
-                    biscuits: 'Oi! A whole bag of my ship\'s biscuits fell off the cart. It\'s lying about down a side way!'
+                    biscuits: 'Oi! There\'s a whole bag of my ship\'s biscuits in the galley barrel. Help yourself!'
                 }
             },
             behind: {
@@ -134,7 +132,8 @@ NMM.ErrandData = {
             {   // 4 The Ship's Hold -> the ladder up to the deck
                 problem: 'Take the old sea chart up to the captain. The cargo slid everywhere, so something useful might be lying about.',
                 steps: [
-                    { find: 'biscuits', later: true, todo: 'Pick up the bag of ship\'s biscuits lying about, for later.', say: 'You find a bag of ship\'s biscuits. Monkeys love these!' }
+                    // (in a walk-in room, data/rooms.js: in the barrel in the ship's galley)
+                    { find: 'biscuits', room: 'galley', later: true, todo: 'Go into the galley and take the bag of ship\'s biscuits, for later.', say: 'You take a bag of ship\'s biscuits out of the barrel. Monkeys love these!' }
                 ],
                 exit: { needs: ['chart'], locked: 'You need the old sea chart for the captain.', opens: 'The captain takes the sea chart. Next stop, Jungle Island!' }
             },
@@ -185,103 +184,7 @@ NMM.ErrandData = {
                 ],
                 exit: { needs: ['spade', 'key'], gives: ['crown', 'gold'], locked: 'You need a spade to dig, and a key for the chest\'s lock.', opens: 'You dig up the chest, and the old iron key from the harbour fits its lock! Inside are a ruby crown and a bag of gold!' }
             }
-        ],
-        // Free Play and the Daily Maze: three small errands per place (one is picked for each maze).
-        free: {
-            docks: [
-                {   problem: 'A hungry pelican is too hungry to fly home.',
-                    steps: [
-                        { at: 'stall', gives: ['fish'], todo: 'Get a fish at the fish stall.', say: 'You take a fish from the fish stall.' },
-                        { who: 'pelican', takes: ['fish'], todo: 'Give the fish to the hungry pelican.', wants: 'The hungry pelican opens its big beak and looks at you. It is too hungry to fly home, and wants a fish.', say: 'The hungry pelican gulps down the fish in one go. Now it can fly home!' }
-                    ],
-                    use: { fish: 'The hungry pelican is too hungry to fly home.' } },
-                {   problem: 'The sleepy pirate is meant to watch for ships, but the spyglass is lost.',
-                    steps: [
-                        { who: 'crabby', gives: ['spyglass'], todo: 'Get the spyglass from the cross crab.', say: 'The cross crab glares at a spyglass that fell into its pots, and pushes it over to you with one claw.' },
-                        { who: 'sleepy', takes: ['spyglass'], todo: 'Take the spyglass to the sleepy pirate.', wants: 'Yawn... I\'m meant to watch for ships, but I lost my spyglass.', say: 'My spyglass! Now I can watch for ships. Right after my nap.' }
-                    ] },
-                {   problem: 'The cross crab is cross because nobody ever sends it any letters.',
-                    steps: [
-                        { at: 'boats', gives: ['letter'], todo: 'Get the letter at the fishing boat.', say: 'A fisher on the fishing boat hands you a letter. It is for the cross crab!' },
-                        { who: 'crabby', takes: ['letter'], todo: 'Take the letter to the cross crab.', wants: 'The cross crab sighs and snaps its claws. Nobody ever sends it any letters.', say: 'The cross crab opens the letter. It is from its pen pal! It does a happy sideways dance.' }
-                    ] }
-            ],
-            hold: [
-                {   problem: 'The ship\'s cook can\'t stir the stew. Someone tidied away the big spoon!',
-                    steps: [
-                        { who: 'rat', gives: ['spoon'], todo: 'Get the big spoon from the tidy rat.', say: 'The tidy rat looks a bit embarrassed. It was only tidying! It gives you the cook\'s big spoon.' },
-                        { who: 'cook', takes: ['spoon'], todo: 'Take the big spoon to the ship\'s cook.', wants: 'Oi! Someone tidied away my big spoon. I can\'t stir the stew!', say: 'My spoon! Now I can stir the stew. Thank you!' }
-                    ],
-                    use: { spoon: 'The ship\'s cook can\'t stir the stew without it.' } },
-                {   problem: 'The grumpy goat is grumpy because it is hungry.',
-                    steps: [
-                        { who: 'cook', gives: ['biscuits'], todo: 'Get some ship\'s biscuits from the ship\'s cook.', say: 'Oi! Is that goat grumpy again? Take it these ship\'s biscuits.' },
-                        { who: 'goat', takes: ['biscuits'], todo: 'Take the biscuits to the grumpy goat.', wants: 'The grumpy goat stamps a hoof, and its tummy rumbles. It is so hungry it could eat a hammock!', say: 'The grumpy goat munches the biscuits and wags its little tail. It is not grumpy any more.' }
-                    ],
-                    use: { biscuits: 'The grumpy goat is hungry.' } },
-                {   problem: 'The sleepy pirate can\'t find a hammock in the dark.',
-                    steps: [
-                        { at: 'galley', gives: ['lantern'], todo: 'Get the lantern at the galley stove.', say: 'You take the lantern from beside the galley stove.' },
-                        { who: 'sleepy', takes: ['lantern'], todo: 'Take the lantern to the sleepy pirate.', wants: 'Yawn... It\'s too dark down here. Where is my hammock?', say: 'A lantern! Now I can find my hammock. Night night!' }
-                    ],
-                    use: { lantern: 'The sleepy pirate can\'t find a hammock in the dark.' } }
-            ],
-            jungle: [
-                {   problem: 'It is the polite snake\'s birthday, and nobody remembered.',
-                    steps: [
-                        { at: 'flowers', gives: ['flower'], todo: 'Pick a flower at the giant flowers.', say: 'You pick a big jungle flower.' },
-                        { who: 'snake', takes: ['flower'], todo: 'Give the flower to the polite snake.', wants: 'The polite snake sits alone in a little party hat. Nobody remembered its birthday. A present would cheer it up.', say: 'The polite snake curls happily round the flower. It is the best birthday ever!' }
-                    ] },
-                {   problem: 'The slow tortoise has been walking to the lily pond for a week, and is lost.',
-                    steps: [
-                        { at: 'wreck', gives: ['compass'], todo: 'Get the compass at the old shipwreck.', say: 'You find a silver compass in the old shipwreck.' },
-                        { who: 'tortoise', takes: ['compass'], todo: 'Take the compass to the slow tortoise.', wants: 'The slow tortoise looks this way, then that way, very slowly. It is lost on the way to the lily pond.', say: 'The slow tortoise looks at the compass, and smiles a slow smile. Now it can find the lily pond.' }
-                    ],
-                    use: { compass: 'The slow tortoise is lost on the way to the lily pond.' } },
-                {   problem: 'The cheeky monkey is bored of bananas.',
-                    steps: [
-                        { at: 'hut', gives: ['biscuits'], todo: 'Get the ship\'s biscuits at the bamboo hut.', say: 'You get a bag of ship\'s biscuits at the bamboo hut.' },
-                        { who: 'monkey', takes: ['biscuits'], todo: 'Take the biscuits to the cheeky monkey.', wants: 'The cheeky monkey throws a banana over its shoulder. It is bored of bananas, and wants something new.', say: 'The cheeky monkey crunches the ship\'s biscuits and claps its hands.' }
-                    ] }
-            ],
-            caves: [
-                {   problem: 'The tiny bat is scared of the dark. Yes, really!',
-                    steps: [
-                        { at: 'crystals', gives: ['crystal'], todo: 'Take a glowing crystal at the glowing crystals.', say: 'You take a little glowing crystal.' },
-                        { who: 'bat', takes: ['crystal'], todo: 'Give the crystal to the tiny bat.', wants: 'The tiny bat hides behind its wings and shivers. It is scared of the dark, and wishes it had a night light.', say: 'The tiny bat cuddles up to the glowing crystal. It is not scared any more.' }
-                    ] },
-                {   problem: 'The friendly ghost has been lost in these caves for a hundred years.',
-                    steps: [
-                        { at: 'rowboat', gives: ['compass'], todo: 'Get the compass at the smugglers\' boat.', say: 'You find a silver compass in the smugglers\' boat.' },
-                        { who: 'ghost', takes: ['compass'], todo: 'Take the compass to the friendly ghost.', wants: 'Woooo. I have been lost for a hundred years. If only I had a compass.', say: 'A compass! Now I can find my way to the beach, for a holiday!' }
-                    ] },
-                {   problem: 'The friendly octopus wants to look smart for a party.',
-                    steps: [
-                        { at: 'anchor', gives: ['pearls'], todo: 'Get the pearls at the old anchor.', say: 'A pearl necklace is caught on the old anchor. You take it.' },
-                        { who: 'octopus', takes: ['pearls'], todo: 'Take the pearls to the friendly octopus.', wants: 'The friendly octopus looks at all eight of its bare arms. It wants something smart to wear to the party.', say: 'The friendly octopus puts on the pearls and waves all eight arms. It looks so smart!' }
-                    ],
-                    use: { pearls: 'The friendly octopus wants to look smart for a party.' } }
-            ],
-            treasure: [
-                {   problem: 'The jolly skeleton wants to look smart for the treasure party.',
-                    steps: [
-                        { at: 'statues', gives: ['feather'], todo: 'Take a golden feather at the golden parrots.', say: 'You take a golden feather.' },
-                        { who: 'skeleton', takes: ['feather'], todo: 'Give the feather to the jolly skeleton.', wants: 'Ahoy! I want to look smart for the party. A feather in my hat would do it!', say: 'How do I look? Smart! Thank you, matey!' }
-                    ] },
-                {   problem: 'The friendly ghost was a pirate king once, and lost the crown.',
-                    steps: [
-                        { at: 'throne', gives: ['crown'], todo: 'Get the crown at the treasure throne.', say: 'You find a ruby crown on the treasure throne.' },
-                        { who: 'ghost', takes: ['crown'], todo: 'Take the crown to the friendly ghost.', wants: 'Woooo. I was a pirate king once. Now I can\'t find my crown.', say: 'My crown! Woooo! I feel like a king again.' }
-                    ],
-                    use: { crown: 'The friendly ghost was a pirate king once.' } },
-                {   problem: 'The jolly skeleton buried a lucky gold tooth, and has nothing to dig with.',
-                    steps: [
-                        { who: 'octopus', gives: ['spade'], todo: 'Get a spade from the friendly octopus.', say: 'The friendly octopus waves hello with all eight arms, and a spade in each one. It gives you a spade.' },
-                        { who: 'skeleton', takes: ['spade'], todo: 'Take the spade to the jolly skeleton.', wants: 'Ahoy! I buried my lucky gold tooth, and I have nothing to dig with!', say: 'A spade! Dig, dig... my lucky gold tooth! Thank you!' }
-                    ],
-                    use: { spade: 'The jolly skeleton buried something.' } }
-            ]
-        }
+        ]
     },
 
     space: {
@@ -315,15 +218,15 @@ NMM.ErrandData = {
             here: {
                 drone: {
                     powercell: 'Beep boop! I swept past a power cell, down a side way. That\'s not rubbish, is it?',
-                    snacks: 'Beep boop! Someone dropped a packet of space snacks, down a side way. Crumbs everywhere!'
+                    snacks: 'Beep boop! I swept the crew quarters. Someone left space snacks in the locker. Crumbs everywhere!'
                 },
                 hologram: {
                     powercell: 'Pow-pow-power cell! I saw one-one, down a side way!',
-                    snacks: 'Sn-sn-snacks! A packet of space snacks, down-down a side way!'
+                    snacks: 'Sn-sn-snacks! A packet of space snacks, in the crew-crew quarters!'
                 },
                 astronaut: {
                     camera: 'Mmm... did I dream it? A little green camera, floating down a side way.',
-                    snacks: 'Space snacks! I can smell them, down a side way. Save some for me!'
+                    snacks: 'Space snacks! I can smell them, in the crew quarters. Save some for me!'
                 }
             },
             behind: {
@@ -375,7 +278,8 @@ NMM.ErrandData = {
             {   // 4 The Space Station -> the docking bay
                 problem: 'The door code opens the docking bay too. Something useful might be floating about.',
                 steps: [
-                    { find: 'snacks', later: true, todo: 'Pick up the packet of space snacks lying about, for later.', say: 'You find a packet of space snacks. Asteroid miners are always hungry!' }
+                    // (in a walk-in room, data/rooms.js: in the snack locker in the crew quarters)
+                    { find: 'snacks', room: 'pods', later: true, todo: 'Go into the crew quarters and take the packet of space snacks, for later.', say: 'You take the packet of space snacks out of the locker. Asteroid miners are always hungry!' }
                 ],
                 exit: { bar: 'shutter', needs: ['doorcode'], locked: 'The docking bay has a keypad. It needs the door code.', opens: 'You tap in the door code, and the docking bay opens.' }
             },
@@ -426,104 +330,7 @@ NMM.ErrandData = {
                 ],
                 exit: { needs: ['housekey', 'egg', 'cookies'], gives: ['medal'], locked: 'You need your house key, the alien egg and the cookies for the party.', opens: 'Surprise! A welcome-home party! The alien egg hatches into a baby alien, and Commander Nova gives you a gold star medal.' }
             }
-        ],
-        // Free Play and the Daily Maze: three small errands per place (one is picked for each maze).
-        free: {
-            launch: [
-                {   problem: 'The confused robot\'s battery is flat.',
-                    steps: [
-                        { at: 'fueltruck', gives: ['powercell'], todo: 'Get a power cell at the fuel truck.', say: 'You take a power cell from the fuel truck.' },
-                        { who: 'robot', takes: ['powercell'], todo: 'Give the power cell to the confused robot.', wants: 'Beep... boop... battery... low...', say: 'Beep! Power! I feel brand new. Thank you, human!' }
-                    ] },
-                {   problem: 'The glitchy hologram says everything twice-twice.',
-                    steps: [
-                        { who: 'drone', gives: ['wrench'], todo: 'Get the big wrench from the cleaning drone.', say: 'Whirr! Borrow my big wrench.' },
-                        { who: 'hologram', takes: ['wrench'], todo: 'Fix the glitchy hologram with the wrench.', wants: 'Hello-hello! I need fixing-fixing!', say: 'Clunk. Hello! Fixed! Thank you!' }
-                    ] },
-                {   problem: 'The cleaning drone is locked out of its cupboard.',
-                    steps: [
-                        { at: 'control', gives: ['keycard'], todo: 'Get the keycard at mission control.', say: 'Mission control gives you a spare keycard.' },
-                        { who: 'drone', takes: ['keycard'], todo: 'Take the keycard to the cleaning drone.', wants: 'Beep boop! I\'m locked out of my cupboard. Where do I put my mop?', say: 'Beep boop! My cupboard opens! Mop away!' }
-                    ],
-                    use: { keycard: 'The cleaning drone is locked out of its cupboard.' } }
-            ],
-            station: [
-                {   problem: 'The space goat is hungry.',
-                    steps: [
-                        { at: 'garden', gives: ['carrot'], todo: 'Pick a carrot at the space garden.', say: 'You pick a carrot in the space garden.' },
-                        { who: 'spacegoat', takes: ['carrot'], todo: 'Give the carrot to the space goat.', wants: 'The space goat nibbles at its helmet. Even in space, a goat gets hungry!', say: 'The space goat crunches the carrot, and does a happy little float.' }
-                    ],
-                    use: { carrot: 'The space goat is hungry.' } },
-                {   problem: 'The sleepy astronaut is too hungry to sleep.',
-                    steps: [
-                        { who: 'drone', gives: ['snacks'], todo: 'Get the space snacks from the cleaning drone.', say: 'Beep boop! I found these space snacks under a seat.' },
-                        { who: 'astronaut', takes: ['snacks'], todo: 'Take the space snacks to the sleepy astronaut.', wants: 'Yawn... I\'m too hungry to sleep.', say: 'Space snacks! Munch munch. Now I can sleep. Zzz.' }
-                    ],
-                    use: { snacks: 'The sleepy astronaut is too hungry to sleep.' } },
-                {   problem: 'The space cat knocked everything off its shelf, and now it is bored.',
-                    steps: [
-                        { at: 'robotarm', gives: ['moonrock'], todo: 'Get the moon rock at the robot arm.', say: 'The robot arm hands you a sparkly moon rock.' },
-                        { who: 'spacecat', takes: ['moonrock'], todo: 'Give the moon rock to the space cat.', wants: 'The space cat swishes its tail. It has knocked everything off its shelf, and now it is bored.', say: 'The space cat bats the sparkly moon rock round and round, and purrs.' }
-                    ],
-                    use: { moonrock: 'Just the thing for a bored space cat.' } }
-            ],
-            asteroids: [
-                {   problem: 'The asteroid miner can\'t mine without a hard hat.',
-                    steps: [
-                        { who: 'robot', gives: ['hardhat'], todo: 'Get the hard hat from the confused robot.', say: 'Beep. Is this a soup bowl? Take it.' },
-                        { who: 'miner', takes: ['hardhat'], todo: 'Take the hard hat to the asteroid miner.', wants: 'Has anybody seen my hard hat? No hat, no mining!', say: 'My hard hat! Back to work. Thanks, space pal!' }
-                    ] },
-                {   problem: 'The alien blob collects crystals.',
-                    steps: [
-                        { at: 'bigcrystal', gives: ['crystal'], todo: 'Get a crystal at the giant crystal.', say: 'A little crystal has broken off the giant crystal. You take it.' },
-                        { who: 'blob', takes: ['crystal'], todo: 'Give the crystal to the alien blob.', wants: 'The alien blob wobbles over to your bag. It collects crystals, and hopes you have one.', say: 'The alien blob tucks the shiny crystal into its goo, and glows a happy green.' }
-                    ],
-                    use: { crystal: 'The alien blob collects them.' } },
-                {   problem: 'The grumpy space slug is grumpy. Something sparkly might help.',
-                    steps: [
-                        { at: 'minecart', gives: ['moonrock'], todo: 'Get the moon rock at the mining cart.', say: 'You find a sparkly moon rock in the mining cart.' },
-                        { who: 'slug', takes: ['moonrock'], todo: 'Give the moon rock to the grumpy space slug.', wants: 'The grumpy space slug sighs a big sigh. Nothing sparkly ever happens to it.', say: 'The grumpy space slug looks at the sparkly rock for a long time. Then, very slowly, it smiles.' }
-                    ],
-                    use: { moonrock: 'The grumpy space slug likes sparkly things.' } }
-            ],
-            ruins: [
-                {   problem: 'The little alien collects glow flowers.',
-                    steps: [
-                        { at: 'flowers', gives: ['glowflower'], todo: 'Pick a glow flower at the alien flowers.', say: 'You pick a glowing alien flower.' },
-                        { who: 'bubbles', takes: ['glowflower'], todo: 'Give the glow flower to the little alien.', wants: 'Blip! I collect glow flowers.', say: 'Blip! A glow flower! It\'s the best one yet!' }
-                    ] },
-                {   problem: 'The lost alien tourist has lost a parcel of postcards, too.',
-                    steps: [
-                        { at: 'oldship', gives: ['parcel'], todo: 'Get the parcel at the old alien ship.', say: 'You find a parcel in the old alien ship.' },
-                        { who: 'tourist', takes: ['parcel'], todo: 'Take the parcel to the lost alien tourist.', wants: 'Excuse me! I lost my parcel of postcards. Have you seen it?', say: 'My postcards! Now I can send one home. Thank you!' }
-                    ],
-                    use: { parcel: 'The lost alien tourist\'s postcards are inside.' } },
-                {   problem: 'The grumpy space slug is the grumpiest slug on the planet. Only bubbles cheer it up.',
-                    steps: [
-                        { who: 'bubbles', gives: ['bubblewand'], todo: 'Get a bubble wand from the little alien.', say: 'Hee hee! Take my bubble wand!' },
-                        { who: 'slug', takes: ['bubblewand'], todo: 'Give the bubble wand to the grumpy space slug.', wants: 'The grumpy space slug frowns at you. Nothing cheers it up. Well, nothing but bubbles.', say: 'The grumpy space slug blows a bubble, and giggles. It is not grumpy any more.' }
-                    ] }
-            ],
-            home: [
-                {   problem: 'The friendly neighbour is waiting for a parcel.',
-                    steps: [
-                        { at: 'mailbox', gives: ['parcel'], todo: 'Get the parcel at the mailbox.', say: 'There is a parcel in the mailbox. It is for the friendly neighbour!' },
-                        { who: 'neighbour', takes: ['parcel'], todo: 'Take the parcel to the friendly neighbour.', wants: 'Oh, hello, dear! I\'m waiting for a parcel. Has the post come?', say: 'My new gardening gloves! Thank you, dear!' }
-                    ],
-                    use: { parcel: 'It is for the friendly neighbour.' } },
-                {   problem: 'The little alien has never seen an Earth carrot.',
-                    steps: [
-                        { who: 'neighbour', gives: ['carrot'], todo: 'Get a carrot from the friendly neighbour.', say: 'Have a carrot from my garden, dear.' },
-                        { who: 'bubbles', takes: ['carrot'], todo: 'Give the carrot to the little alien.', wants: 'Blip! What do Earth people eat?', say: 'Blip! An Earth carrot! Crunchy!' }
-                    ] },
-                {   problem: 'The dancing robot is having a dance party, but there are no snacks.',
-                    steps: [
-                        { at: 'picnic', gives: ['cookies'], todo: 'Get the cookies at the picnic.', say: 'You take the cookie jar from the picnic.' },
-                        { who: 'dancebot', takes: ['cookies'], todo: 'Take the cookies to the dancing robot.', wants: 'Dance party! But no snacks for my guests!', say: 'Cookies for the dance party! Let\'s boogie!' }
-                    ],
-                    use: { cookies: 'For the dancing robot\'s party.' } }
-            ]
-        }
+        ]
     },
 
     castle: {
@@ -559,7 +366,7 @@ NMM.ErrandData = {
                 ghost: {
                     pumpkin: 'Boo! I saw a little pumpkin roll by, down a side way. Even ghosts like pumpkins!',
                     brasskey: 'Boo! There\'s a little brass key down a side way. I can\'t pick it up. I\'m a ghost!',
-                    teapot: 'Woooo! There\'s a teapot down a side way. Oh, I\'d love a nice cup of tea!'
+                    teapot: 'Woooo! There\'s a teapot in the old kitchen. Oh, I\'d love a nice cup of tea!'
                 },
                 knight: {
                     pumpkin: 'Halt! Oh, it\'s you. A little pumpkin rolled past me, down a side way. Too sleepy to chase it.'
@@ -568,10 +375,10 @@ NMM.ErrandData = {
                     pumpkin: 'Hmph. A pumpkin rolled right past my perch, down a side way. Didn\'t even say hello.'
                 },
                 librarian: {
-                    teapot: 'Shhh! Somebody left a teapot down a side way. Not in my library, thank you!'
+                    teapot: 'Shhh! Somebody left a teapot in the old kitchen. Not in my library, thank you!'
                 },
                 butler: {
-                    teapot: 'Ahem. I believe our teapot is down a side way. Do fetch it for the party table.'
+                    teapot: 'Ahem. I believe our teapot is in the old kitchen. Do fetch it for the party table.'
                 }
             },
             behind: {
@@ -609,7 +416,8 @@ NMM.ErrandData = {
                 problem: 'One book is missing from the secret bookcase, and it won\'t open without it. And something for later might be lying about.',
                 steps: [
                     { who: 'spider', gives: ['book'], todo: 'Get the magic book from the spider in a top hat.', say: 'The spider in a top hat closes the book with a happy sigh. What a lovely ending! It gives you the magic book.' },
-                    { find: 'teapot', later: true, todo: 'Pick up the teapot somebody left lying about, for later.', say: 'Somebody left a teapot lying about! You pick it up. The skeleton butler will want it for the party table.' }
+                    // (in a walk-in room, data/rooms.js: on the shelf in the dusty old kitchen)
+                    { find: 'teapot', room: 'kitchen', later: true, todo: 'Go into the kitchen and take the teapot, for later.', say: 'Somebody left the teapot on the kitchen shelf! You take it. The skeleton butler will want it for the party table.' }
                 ],
                 exit: { needs: ['book'], locked: 'The secret bookcase has a gap. The spider in a top hat is reading the missing book.', opens: 'You put the book back, and the bookcase swings open.' }
             },
@@ -660,102 +468,6 @@ NMM.ErrandData = {
                 ],
                 exit: { needs: ['invitation', 'crown'], locked: 'Invitation, please! And a present for Lady Lavender would be lovely.', opens: 'Invitation, please! You show it, and Lady Lavender gets her crown.' }
             }
-        ],
-        // Free Play and the Daily Maze: three small errands per place (one is picked for each maze).
-        free: {
-            courtyard: [
-                {   problem: 'The ghost jester wants something new to juggle.',
-                    steps: [
-                        { at: 'pumpkins', gives: ['pumpkin'], todo: 'Get a little pumpkin at the pumpkin patch.', say: 'You pick a little pumpkin.' },
-                        { who: 'jester', takes: ['pumpkin'], todo: 'Give the pumpkin to the ghost jester.', wants: 'Hee hee! I\'ve juggled everything here. Have you got something new?', say: 'Ooh, a pumpkin! Much better for juggling. Hee hee!' }
-                    ] },
-                {   problem: 'The grumpy gargoyle never gets invited to anything.',
-                    steps: [
-                        { who: 'ghost', gives: ['invitation'], todo: 'Get the invitation from the friendly ghost.', say: 'Boo! Ha ha. This party invitation is for the grumpy gargoyle. Will you take it?' },
-                        { who: 'gargoyle', takes: ['invitation'], todo: 'Take the invitation to the grumpy gargoyle.', wants: 'Grrr. Nobody ever invites me to anything.', say: 'An invitation? For me? Grrr... I mean, thank you!' }
-                    ],
-                    names: { invitation: 'a party invitation' }, use: { invitation: 'For the grumpy gargoyle, who never gets invited to anything.' } },
-                {   problem: 'The sleepy knight wants to go for a ride, but the stable is locked.',
-                    steps: [
-                        { who: 'gargoyle', gives: ['stablekey'], todo: 'Get the stable key from the grumpy gargoyle.', say: 'Hmph. Take it. Nobody ever visits me, you know.' },
-                        { who: 'knight', takes: ['stablekey'], todo: 'Take the stable key to the sleepy knight.', wants: 'Halt! Oh. I want to ride my horse, but the stable is locked.', say: 'The stable key! Off for a ride. Thank you, friend!' }
-                    ],
-                    use: { stablekey: 'The sleepy knight wants to go for a ride.' } }
-            ],
-            library: [
-                {   problem: 'The ghost librarian can\'t see a thing without reading glasses.',
-                    steps: [
-                        { who: 'butler', gives: ['glasses'], todo: 'Get the reading glasses from the skeleton butler.', say: 'Ahem. I found these on the stairs while dusting. Do give them back to her.' },
-                        { who: 'librarian', takes: ['glasses'], todo: 'Give the glasses to the ghost librarian.', wants: 'Shhh! I can\'t see a thing without my reading glasses.', say: 'My glasses! Shhh! Thank you.' }
-                    ] },
-                {   problem: 'The spider in a top hat has read every book in the cobweb corner. Twice!',
-                    steps: [
-                        { at: 'shelves', gives: ['book'], todo: 'Get a book at the tall bookshelves.', say: 'You take a magic book from the tall bookshelves.' },
-                        { who: 'spider', takes: ['book'], todo: 'Take the book to the spider in a top hat.', wants: 'The spider in a top hat tips its hat, then sighs. It has read every book in its corner. Twice!', say: 'The spider in a top hat opens the new book, and settles down in its web to read.' }
-                    ],
-                    names: { book: 'a magic book' }, use: { book: 'The spider in a top hat wants something new to read.' } },
-                {   problem: 'The friendly ghost would love a cup of tea.',
-                    steps: [
-                        { who: 'butler', gives: ['teapot'], todo: 'Get the teapot from the skeleton butler.', say: 'Rattle rattle. Tea for the ghost? Take this teapot.' },
-                        { who: 'ghost', takes: ['teapot'], todo: 'Take the teapot to the friendly ghost.', wants: 'Woooo. What I\'d really love is a nice cup of tea.', say: 'Tea! Woooo, lovely. Thank you!' }
-                    ],
-                    use: { teapot: 'The friendly ghost would love a cup of tea.' } }
-            ],
-            portrait: [
-                {   problem: 'The grand lady in the talking portrait has an itchy nose. She\'s only paint!',
-                    steps: [
-                        { who: 'butler', gives: ['duster'], todo: 'Borrow a feather duster from the skeleton butler.', say: 'Rattle rattle. Borrow my feather duster.' },
-                        { who: 'portrait', takes: ['duster'], todo: 'Tickle the portrait\'s nose with the duster.', wants: 'Oh, my nose is so itchy!', say: 'Aaah! Thank you, dear. That\'s much better.' }
-                    ] },
-                {   problem: 'The sleepy count is so grumpy without a cup of cocoa.',
-                    steps: [
-                        { at: 'banquet', gives: ['cocoa'], todo: 'Get a cup of cocoa at the banquet table.', say: 'You take a cup of cocoa from the banquet table.' },
-                        { who: 'count', takes: ['cocoa'], todo: 'Give the cocoa to the sleepy count.', wants: 'Grumble. No cocoa, no smiles.', say: 'Ahh, that\'s better. Thank you!' }
-                    ] },
-                {   problem: 'The skeleton butler is one goblet short for the banquet.',
-                    steps: [
-                        { at: 'armourrow', gives: ['goblet'], todo: 'Get the goblet at the row of armour.', say: 'A suit of armour is holding a goblet. You take it.' },
-                        { who: 'butler', takes: ['goblet'], todo: 'Take the goblet to the skeleton butler.', wants: 'Rattle. One goblet is missing from the banquet table. What a disaster.', say: 'The missing goblet! Splendid. Thank you.' }
-                    ] }
-            ],
-            dungeon: [
-                {   problem: 'The castle cook wants to make cheese on toast, but there is no cheese.',
-                    steps: [
-                        { who: 'mouse', gives: ['cheese'], todo: 'Get a wedge of cheese from the mouse.', say: 'The mouse with a candle hugs a wedge of cheese. It was saving it, but it gives it to you anyway.' },
-                        { who: 'cook', takes: ['cheese'], todo: 'Take the cheese to the castle cook.', wants: 'Cheese on toast for supper! But I have no cheese.', say: 'Cheese! Cheese on toast for everyone!' }
-                    ],
-                    use: { cheese: 'The castle cook wants to make cheese on toast.' } },
-                {   problem: 'The tiny bat is scared of the dark. Yes, really!',
-                    steps: [
-                        { at: 'potions', gives: ['crystalball'], todo: 'Get the little crystal ball at the potion shelves.', say: 'A little crystal ball glows softly on the potion shelves. You take it.' },
-                        { who: 'bat', takes: ['crystalball'], todo: 'Give the crystal ball to the tiny bat.', wants: 'The tiny bat hides behind its wings and shivers. It is scared of the dark, and wishes it had a night light.', say: 'The tiny bat cuddles up to the glowing crystal ball. It is not scared any more.' }
-                    ] },
-                {   problem: 'The sleepy knight keeps falling asleep on guard.',
-                    steps: [
-                        { who: 'cook', gives: ['cocoa'], todo: 'Get a cup of cocoa from the castle cook.', say: 'Take this cup of cocoa to the sleepy knight. It will keep him awake!' },
-                        { who: 'knight', takes: ['cocoa'], todo: 'Take the cocoa to the sleepy knight.', wants: 'Zzz... I\'m on guard... zzz...', say: 'Cocoa! Mmm. Wide awake now. Thank you, friend!' }
-                    ],
-                    use: { cocoa: 'Keeps the sleepy knight awake on guard.' } }
-            ],
-            tower: [
-                {   problem: 'The little dragon has the hiccups! Everyone knows a big surprise cures hiccups.',
-                    steps: [
-                        { who: 'jester', gives: ['jackbox'], todo: 'Get a jack-in-the-box from the ghost jester.', say: 'Hee hee! Here is a jack-in-the-box. What a surprise!' },
-                        { who: 'dragon', takes: ['jackbox'], todo: 'Surprise the little dragon with the jack-in-the-box.', wants: 'The little dragon hiccups, and a puff of smoke pops out with each one. A big surprise would cure them.', say: 'Boing! The little dragon jumps, and its hiccups are gone!' }
-                    ] },
-                {   problem: 'The grumpy gargoyle has sat on one perch for five hundred years, and its toes are stuck.',
-                    steps: [
-                        { at: 'wizard', gives: ['wand'], todo: 'Get the magic wand at the wizard\'s desk.', say: 'You take a magic wand from the wizard\'s desk.' },
-                        { who: 'gargoyle', takes: ['wand'], todo: 'Take the magic wand to the grumpy gargoyle.', wants: 'Grrr. Five hundred years on one perch, and my toes are stuck.', say: 'One tap, and I can wiggle my toes! Grrr... I mean, thank you!' }
-                    ],
-                    use: { wand: 'It unsticks stuck things.' } },
-                {   problem: 'The big clock stopped, so the sleepy count doesn\'t know when bedtime is.',
-                    steps: [
-                        { at: 'orrery', gives: ['clockkey'], todo: 'Get the winding key at the star globe.', say: 'The star globe\'s brass winding key fits the big clock too. You take it.' },
-                        { who: 'count', takes: ['clockkey'], todo: 'Take the clock key to the sleepy count.', wants: 'Yawn. The big clock stopped. Is it bedtime yet?', say: 'Tick tock! It\'s bedtime. Goodnight!' }
-                    ],
-                    use: { clockkey: 'Winds the big clock.' } }
-            ]
-        }
+        ]
     }
 };

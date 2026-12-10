@@ -323,15 +323,45 @@ NMM.Walker = (function () {
             return o;
         }
 
-        /** Where you are, to save an attempt: the stop you stand at, or the one this walk is going to (already chosen). */
+        /**
+         * Where you are, to save an attempt: the stop you stand at, or the one this walk is going to (already chosen).
+         * Stopped at a walk-in room's doorway (pauseAt), or in the room: door { x, y, from (the stop the walk left),
+         * heading (faced there), dir (the way it went) }, so it carries on at that doorway.
+         */
         function snapshot() {
             const at = ahead ? { cell: ahead.cell, heading: ahead.heading } : { cell: here, heading: heading };
+            const w = queue[0] && queue[0].wait && leg ? queue[0].wait : null, dir = w ? firstDir(leg) : -1;
             return {
                 x: at.cell.x, y: at.cell.y, heading: at.heading, started: state !== 'ready',
                 decisions: decisions, mistakes: mistakes, treasureTaken: treasureTaken, visited: Array.from(visited),
                 route: route ? { decisions: route.decisions, mistakes: route.mistakes, target: route.target } : null,
-                goals: done.map(g => g.k)
+                goals: done.map(g => g.k),
+                door: w && dir >= 0 ? { x: w.x, y: w.y, from: { x: here.x, y: here.y }, heading: heading, dir: dir } : null
             };
+        }
+        /** The way a leg sets off from its first cell (0-3), or -1. */
+        function firstDir(l) {
+            const a = l.cells[0], b = l.cells[1];
+            return b ? [0, 1, 2, 3].find(d => a.x + DX[d] === b.x && a.y + DY[d] === b.y) : -1;
+        }
+        /** Carry on at a walk-in room's doorway (snapshot door): on the way from its stop, stood at the doorway, facing
+         *  on along the walk, about to stop there ('pause'). false when that walk is not in this maze. */
+        function restoreDoor(dr) {
+            const from = dr && dr.from && M.cells.get(key(dr.from.x, dr.from.y));
+            if (!from || !M.isStop(from) || M.ways(from).indexOf(dr.dir) < 0) return false;
+            here = from; heading = dr.heading | 0; queue = [];
+            const l = M.leg(from, dr.dir);
+            walkLeg(l);
+            if (!pauseAt(dr.x, dr.y)) { queue = []; ahead = null; leg = null; return false; }
+            queue = queue.slice(queue.findIndex(a => a.wait));
+            // (the way to the doorway counts as walked)
+            for (const c of l.cells) { walked.add(key(c.x, c.y)); if (c.x === dr.x && c.y === dr.y) break; }
+            pos.x = dr.x + 0.5; pos.y = dr.y + 0.5;
+            const nx = queue[1] && queue[1].move && queue[1].move[0];
+            yaw = nx ? Math.atan2(nx.x - pos.x, -(nx.y - pos.y)) : dirYaw(dr.dir);
+            cellKey = key(dr.x, dr.y);
+            state = 'walking';
+            return true;
         }
         /** Carry on a saved attempt: stand at its stop, facing its way, with its choices counted; that stop is announced. */
         function restore(snap) {
@@ -342,6 +372,8 @@ NMM.Walker = (function () {
             route = r ? { decisions: r.decisions | 0, mistakes: r.mistakes | 0, target: r.target | 0 } : null;
             visited = new Set(snap.visited || [firstK]);
             done = (snap.goals || []).map(k => { const p = String(k).split(',').map(Number); return goals.find(g => g.k === k) || goalOf({ x: p[0], y: p[1] }); }).filter(Boolean);
+            // (at a walk-in room's doorway, or in the room: back at that doorway)
+            if (snap.started && snap.door && restoreDoor(snap.door)) return true;
             here = c; heading = snap.heading | 0; ahead = null; leg = null; queue = [];
             pos.x = c.x + 0.5; pos.y = c.y + 0.5; yaw = dirYaw(heading);
             cellKey = key(c.x, c.y);

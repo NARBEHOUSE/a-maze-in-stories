@@ -35,7 +35,7 @@ NMM.Generator = (function () {
 
     const U = NMM.Util;
 
-    /** Bump when a change would alter mazes built from existing seeds (Daily, Campaign). */
+    /** Bump when a change would alter mazes built from existing seeds (the adventures' mazes). */
     const VERSION = 3;
     /** The cap on the fewest choices that solve a maze. */
     const MAX_DECISIONS = 20;
@@ -62,8 +62,8 @@ NMM.Generator = (function () {
     };
 
     /**
-     * Sizes for Free Play and the Daily Maze: the fewest choices that solve it (long mazes are fine; easy routes
-     * first, up to 20 at the very end), loops, the treasure path.
+     * Sizes by difficulty (data/campaigns.js gives each stage one): the fewest choices that solve it (long mazes are
+     * fine; easy routes first, up to 20 at the very end), loops, the treasure path.
      */
     const SHAPES = {
         easy:   { decisions: 5,  loops: 0, treasure: 1 },

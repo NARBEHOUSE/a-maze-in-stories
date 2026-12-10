@@ -12,7 +12,8 @@
  * A maze's errand (data/errands.js) is its steps and its way out:
  *   find   things lying about down side ways (`count` of them): on the floor of a room there (`room`), picked up once
  *          you have walked up to it and looked in (roomAt), else on the path, picked up as you walk over them;
- *   who    someone at home at a dead end, who gives, or wants something and swaps;
+ *   who    someone at home at a dead end, who gives, or wants something and swaps; with `room`, standing in that walk-in
+ *          room instead (data/rooms.js, a wall's `who`), met by choosing them inside (atRoom);
  *   at     a stall you walk past, which gives;
  *   exit   what the way out needs (an id twice is two of it: three gold coins), keeps (uses), gives as you go through,
  *          and who stands in it (keeper: they step aside once they have what they want; else a gate or door opens).
@@ -31,9 +32,8 @@
  *   explored where you have walked in each maze (n: js/game/walker.js packCells): Explore's map of it, kept when you
  *            leave and come back (Explore's map shows only where you have been)
  *
- * A Free Play or Daily maze has its own little errand (freeFor: its last person stands in the way out, when they can),
- * whose bag starts empty and never leaves it. Pure logic: no screens and no sounds (js/main.js does those, and decides
- * what Explore and Guided say), so the tests run it in Node.
+ * Pure logic: no screens and no sounds (js/main.js does those, and decides what Explore and Guided say), so the tests
+ * run it in Node.
  */
 
 window.NMM = window.NMM || {};
@@ -75,6 +75,12 @@ NMM.Errands = (function () {
     function atName(tid, id) { const s = themeOf(tid).sights[id]; return 'the ' + (s ? s.name : id); }
     /** Where a step happens, said mid-sentence. */
     const placeOf = (tid, s) => (s.who ? whoName(tid, s.who) : s.at ? atName(tid, s.at) : 'here');
+    /** The walk-in room a step happens in (data/rooms.js, the step's `room`), said mid-sentence ("the galley"), or
+     *  null when it is not in one. */
+    function roomName(tid, s) {
+        const R = s && s.room && NMM.Rooms && NMM.Rooms[tid] && NMM.Rooms[tid][s.room];
+        return R && R.name ? R.name : null;
+    }
     /** A campaign maze's place, said mid-sentence ("the Ship's Hold"). */
     function areaName(tid, n) {
         const L = NMM.Campaigns && NMM.Campaigns[tid] && NMM.Campaigns[tid].levels[n];
@@ -200,47 +206,34 @@ NMM.Errands = (function () {
     // --- one maze's errand ------------------------------------------------------------------------------------
 
     /**
-     * The errand of the maze you are in.
-     *   campaign  maze({ theme, n, level }): stage n's errand (data/errands.js); the bag and who you met are the
-     *             journey's.
-     *   free      maze({ theme, errand, level, state }): a Free Play / Daily maze's own errand (as freeFor shapes it);
-     *             `state` carries on a saved attempt (maze.state()).
-     * level.stops (js/maze/decorator.js) says where each step happens. null when there is no errand.
+     * The errand of the maze you are in: maze({ theme, n, level }) is stage n's errand (data/errands.js); the bag and
+     * who you met are the journey's. level.stops (js/maze/decorator.js) says where each step happens. null when there
+     * is no errand.
      */
     function maze(o) {
         const tid = o.theme, lv = o.level || {};
-        const camp = o.n != null;
-        const n = camp ? o.n : -1;
-        const stage = camp ? stagesOf(tid)[n] : o.errand;
+        const n = o.n;
+        const stage = stagesOf(tid)[n];
         if (!stage || !stage.steps) return null;
         const steps = stage.steps, exit = stage.exit || {};
         const stops = lv.stops || [];
-        // (a Free Play errand can say what a thing is for, and call it what it is, in its own little story: errand.use,
-        // errand.names)
-        const itm = id => Object.assign(item(tid, id), !camp && stage.use && stage.use[id] ? { use: stage.use[id] } : {},
-            !camp && stage.names && stage.names[id] ? { name: stage.names[id] } : {});
-        const own = camp ? null : (function (s) {
-            s = s && typeof s === 'object' ? s : {};
-            const arr = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string') : []);
-            const obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? Object.assign({}, v) : {});
-            return { bag: arr(s.bag), used: arr(s.used), done: obj(s.done), met: obj(s.met), seen: arr(s.seen), opened: !!s.opened };
-        })(o.state);
-        const J = () => (camp ? journey(tid) : own);
-        const pre = camp ? n + ':' : '';
+        const itm = id => item(tid, id);
+        const J = () => journey(tid);
+        const pre = n + ':';
         const dk = i => pre + i;                              // step i is done
         const fk = (i, k) => pre + i + '#' + k;               // find step i's thing k was picked up
         const isDone = i => !!J().done[dk(i)];
         const found = st => !!J().done[fk(st.step, st.k)];
-        const doneAt = (m, i) => !!J().done[m + ':' + i];     // (campaign maze m's step i)
+        const doneAt = (m, i) => !!J().done[m + ':' + i];     // (maze m's step i)
         const count = id => J().bag.filter(x => x === id).length;
         const has = id => count(id) > 0;
         const hasAll = ids => { for (const [id, k] of tally(ids)) if (count(id) < k) return false; return true; };
         /** What is still missing of `ids` (each thing as many times as it is short). */
         const missingOf = ids => { const out = []; for (const [id, k] of tally(ids)) for (let c = count(id); c < k; c++) out.push(id); return out; };
         const isInfo = id => item(tid, id).info;
-        const save = () => { if (camp) persist(); };
-        const isOpen = () => (camp ? !!J().opened[n] : !!own.opened);
-        const setOpen = () => { if (camp) J().opened[n] = true; else own.opened = true; };
+        const save = () => persist();
+        const isOpen = () => !!J().opened[n];
+        const setOpen = () => { J().opened[n] = true; };
         const isMet = w => !!J().met[pre + w];
         const meet = w => { J().met[pre + w] = true; };
         function see(ids) { const j = J(); for (const id of ids || []) if (j.seen.indexOf(id) < 0) j.seen.push(id); }
@@ -295,14 +288,15 @@ NMM.Errands = (function () {
          * is a little rusty key lying about in the Ship's Hold." null when it is here, in your bag, or nowhere behind.
          */
         function whereIs(id) {
-            if (!camp || has(id)) return null;
+            if (has(id)) return null;
             const src = sourceOf(tid, id);
             if (!src || src.exit || src.n >= n || doneAt(src.n, src.step)) return null;
             const it = itm(id);
             const place = areaOf(tid, src.n) !== areaOf(tid, n) ? 'in ' + areaName(tid, src.n)
                 : src.n === n - 1 ? 'in the maze before this one' : 'earlier in this place';
-            if (src.find) return 'There is ' + it.name + ' lying about ' + place + '.';
-            return src.who ? 'You left ' + it.name + ' with ' + whoName(tid, src.who) + ', ' + place + '.'
+            const rn = roomName(tid, stagesOf(tid)[src.n].steps[src.step]);
+            if (src.find) return 'There is ' + it.name + (rn ? ' in ' + rn + ', ' : ' lying about ') + place + '.';
+            return src.who ? 'You left ' + it.name + ' with ' + whoName(tid, src.who) + (rn ? ' in ' + rn : '') + ', ' + place + '.'
                 : 'You can get ' + it.name + ' at ' + atName(tid, src.at) + ', ' + place + '.';
         }
 
@@ -312,8 +306,11 @@ NMM.Errands = (function () {
          * need something; where: Guided's lines for things left behind), helped: true (everything here was done before),
          * first: you had not met them before }.
          */
-        function atEnd(x, y) {
-            const here = stepsAt('end', x, y);
+        function atEnd(x, y) { return meetHere(stepsAt('end', x, y)); }
+        /** Inside the walk-in room beside path cell (x, y) (js/game/walkin.js), choosing someone standing in it (who):
+         *  as atEnd. null when they have no errand step there. */
+        function atRoom(x, y, who) { return meetHere(stops.filter(s => s.kind === 'room' && s.x === x && s.y === y && s.who === who).map(s => s.step)); }
+        function meetHere(here) {
             if (!here.length) return null;
             const who = steps[here[0]].who;
             const did = [];
@@ -341,6 +338,12 @@ NMM.Errands = (function () {
             for (const i of stepsAt('sight', x, y)) if (!isDone(i) && hasAll(steps[i].takes)) { did.push(doStep(i)); at = steps[i].at; }
             for (const st of stops) if (st.kind === 'find' && st.x === x && st.y === y && !found(st)) { did.push(pick(st)); find = steps[st.step].find; }
             return did.length ? { at: at, find: find, did: did } : null;
+        }
+        /** Inside a walk-in room (js/game/walkin.js): take thing `id` from the room beside path cell (x, y), one of it
+         *  and nothing else. null when none of it is there; else { find, did }. */
+        function takeAt(x, y, id) {
+            const st = stops.find(q => q.kind === 'find' && q.x === x && q.y === y && !found(q) && steps[q.step].find === id);
+            return st ? { at: null, find: id, did: [pick(st)] } : null;
         }
 
         /** What the way out needs (nothing once it has been opened). */
@@ -386,7 +389,6 @@ NMM.Errands = (function () {
         /** Something needed on ahead (here, or in a maze before the one you are on your way through) was left in a maze
          *  behind you: { id, src }. */
         function behind() {
-            if (!camp) return null;
             const j = J(), S = stagesOf(tid), front = Math.max(j.reached, n);
             for (let k = n; k <= front && k < S.length; k++) {
                 const need = [];
@@ -443,10 +445,12 @@ NMM.Errands = (function () {
             const i = undone.find(k => steps[k].later) != null ? undone.find(k => steps[k].later) : undone[0];
             const s = steps[i];
             if (s.find) {
-                const left = findsOf(i).filter(st => !found(st)).length;
-                return left > 1 ? 'There are still ' + amount(s.find, left) + ' lying about here.' : 'There is still ' + itm(s.find).name + ' lying about here.';
+                const left = findsOf(i).filter(st => !found(st)).length, rn = roomName(tid, s);
+                const where = rn ? ' in ' + rn + '.' : ' lying about here.';
+                return left > 1 ? 'There are still ' + amount(s.find, left) + where : 'There is still ' + itm(s.find).name + where;
             }
-            return s.who ? cap(whoName(tid, s.who)) + ' still has something for you.' : 'There is still something for you at ' + atName(tid, s.at) + '.';
+            const rn = roomName(tid, s);
+            return s.who ? cap(whoName(tid, s.who)) + (rn ? ' in ' + rn : '') + ' still has something for you.' : 'There is still something for you at ' + atName(tid, s.at) + '.';
         }
         /** Everything here is done. */
         const complete = () => steps.length > 0 && steps.every((s, i) => isDone(i));
@@ -496,12 +500,14 @@ NMM.Errands = (function () {
             .map(st => { const id = steps[st.step].gives[0]; return { x: st.x, y: st.y, at: st.at, id: id, step: st.step, art: itm(id).art }; });
         /**
          * Something to take in the room beside path cell (x, y), to walk up to, turn fully to look in at, see on the
-         * floor and then pick up: { room (its travel scene's id), what: [id] }, or null. atCell then takes it.
+         * floor and then pick up: { room (its travel scene's id), what: [id], who: [] }, or null. atCell then takes it.
+         * A walk-in room with someone in it who still has something to do with you (atRoom) is one too: who lists them.
          */
         function roomAt(x, y) {
             const o = offers().filter(f => f.x === x && f.y === y), f = finds().filter(q => q.room && q.x === x && q.y === y);
-            if (!o.length && !f.length) return null;
-            return { room: o.length ? o[0].at : f[0].room, what: o.map(q => q.id).concat(f.map(q => q.id)) };
+            const p = stops.filter(st => st.kind === 'room' && st.x === x && st.y === y && !isDone(st.step));
+            if (!o.length && !f.length && !p.length) return null;
+            return { room: o.length ? o[0].at : f.length ? f[0].room : p[0].room, what: o.map(q => q.id).concat(f.map(q => q.id)), who: uniq(p.map(q => q.who)) };
         }
 
         /**
@@ -524,18 +530,20 @@ NMM.Errands = (function () {
             const left = stops.filter(st => st.kind === 'find' && !found(st));
             if (left.length) {
                 const st = left[at % left.length], lm = st.near && (themeOf(tid).landmarks || {})[st.near];
-                const id = steps[st.step].find, thing = itm(id).name;
+                const id = steps[st.step].find, thing = itm(id).name, rn = roomName(tid, steps[st.step]);
                 if (shows) {
                     if (!guided) return who + ' keeps glancing off down a side way.';
-                    return who + (lm ? ' keeps looking down a side way near ' + lm.phrase + '. ' + cap(thing) + ' lies down there.'
-                        : ' keeps glancing off down a side way. ' + cap(thing) + ' lies about somewhere.');
+                    // (a thing kept in a walk-in room: the room is named, as it is what you go into)
+                    const lies = rn ? ' is in ' + rn : ' lies';
+                    return who + (lm ? ' keeps looking down a side way near ' + lm.phrase + '. ' + cap(thing) + lies + (rn ? ' there.' : ' down there.')
+                        : ' keeps glancing off down a side way. ' + cap(thing) + (rn ? lies + ', down there somewhere.' : ' lies about somewhere.'));
                 }
                 const said = own('here', id);
                 // (Explore: their nudge and nothing more; Guided: the narrator says where, after it)
-                if (said) return guided && lm ? said + ' Look down a side way near ' + lm.phrase + '.' : said;
-                return guided ? who + ' saw ' + thing + ' lying about' + (lm ? ', down a side way near ' + lm.phrase : '') + '.' : null;
+                if (said) return guided && lm ? said + (rn ? ' Look for ' + rn + ', down a side way near ' : ' Look down a side way near ') + lm.phrase + '.' : said;
+                return guided ? who + ' saw ' + thing + (rn ? ' in ' + rn : ' lying about') + (lm ? ', down a side way near ' + lm.phrase : '') + '.' : null;
             }
-            if (camp && isMet('exit') && !isOpen()) {
+            if (isMet('exit') && !isOpen()) {
                 const ids = uniq(missingOf(exit.needs || [])).filter(id => whereIs(id));
                 if (ids.length) {
                     const id = ids[at % ids.length];
@@ -548,33 +556,26 @@ NMM.Errands = (function () {
 
         /** Where a thing comes from, for Guided's Items page ("The cook has it, in the Ship's Hold"). */
         function sourceLabel(id) {
-            let src = null;
-            if (camp) src = sourceOf(tid, id);
-            else {
-                const i = steps.findIndex(s => s.find === id || (s.gives || []).indexOf(id) >= 0);
-                src = i >= 0 ? { n: n, step: i, who: steps[i].who || null, at: steps[i].at || null, find: steps[i].find === id }
-                    : (exit.gives || []).indexOf(id) >= 0 ? { n: n, exit: true } : null;
-            }
+            const src = sourceOf(tid, id);
             if (!src) return 'Not found yet';
             const place = src.n === n ? 'here' : 'in ' + areaName(tid, src.n);
             if (src.exit) return 'At the way out, ' + place;
-            if (src.find) return 'Lying about ' + place;
-            if (src.who) return cap(whoName(tid, src.who)) + ' has it, ' + place;
+            const rn = roomName(tid, stagesOf(tid)[src.n].steps[src.step]);
+            if (src.find) return rn ? 'In ' + rn + ', ' + place : 'Lying about ' + place;
+            if (src.who) return cap(whoName(tid, src.who)) + ' has it, ' + (rn ? 'in ' + rn + ', ' : '') + place;
             return 'At ' + atName(tid, src.at) + ', ' + place;
         }
         /**
          * The Items page (in Pause: the items and what they might do), what you
          * carry first: { id, name, short, use, art, info, count, status: 'bag' | 'given' | 'find', where }. Explore lists
-         * only what you have now; Guided (o.all) every thing in the adventure (Free Play: in this errand),
-         * and where to get what you have not.
+         * only what you have now; Guided (o.all) every thing in the adventure, and where to get what you have not.
          */
         function items(o) {
             o = o || {};
             const j = J(), ids = [];
             const add = id => { if (ids.indexOf(id) < 0) ids.push(id); };
             j.bag.forEach(add);
-            if (camp) stagesOf(tid).forEach(st => { st.steps.forEach(s => { if (s.find) add(s.find); (s.gives || []).forEach(add); }); ((st.exit || {}).gives || []).forEach(add); });
-            else { steps.forEach(s => { if (s.find) add(s.find); (s.takes || []).forEach(add); (s.gives || []).forEach(add); }); (exit.needs || []).concat(exit.gives || []).forEach(add); }
+            stagesOf(tid).forEach(st => { st.steps.forEach(s => { if (s.find) add(s.find); (s.gives || []).forEach(add); }); ((st.exit || {}).gives || []).forEach(add); });
             // (Explore: only what you have now; the things to come are Guided's alone.)
             return ids.filter(id => o.all || has(id)).map(id => {
                 const it = itm(id), c = count(id);
@@ -585,7 +586,7 @@ NMM.Errands = (function () {
         }
 
         return {
-            free: !camp, n: n, theme: tid, stage: stage,
+            n: n, theme: tid, stage: stage,
             problem: stage.problem || '',
             bag: () => J().bag.slice(),
             has: has, count: count,
@@ -593,49 +594,17 @@ NMM.Errands = (function () {
             done: isDone,
             /** You have met someone here (who), or found the way out shut ('exit'). */
             met: isMet,
-            atEnd: atEnd, atCell: atCell, atExit: atExit, canLeave: canLeave, gated: gated, barrier: barrier, keeper: keeper,
+            atEnd: atEnd, atRoom: atRoom, atCell: atCell, takeAt: takeAt, atExit: atExit, canLeave: canLeave, gated: gated, barrier: barrier, keeper: keeper,
             next: next, stillHere: stillHere, complete: complete,
             wants: wants, happy: happy, goals: goals, finds: finds, offers: offers, roomAt: roomAt, tip: tip, items: items, whereIs: whereIs, amount: amount,
-            stops: () => stops.slice(),
-            /** Free Play's own errand state, to save with the attempt (null in a campaign: the journey is saved). */
-            state: () => (camp ? null : { bag: own.bag.slice(), used: own.used.slice(), done: Object.assign({}, own.done), met: Object.assign({}, own.met), seen: own.seen.slice(), opened: own.opened })
+            stops: () => stops.slice()
         };
-    }
-
-    /**
-     * A Free Play errand as it is played: its last person stands in the way out, and steps aside once they have what
-     * they want (so the errand is how you get through), when they are someone who can stand there (data/errands.js
-     * keepers: never the talking portrait or the bat). Otherwise it stays at the dead ends and the way out is open.
-     */
-    function freeShape(tid, er) {
-        const d = data(tid), last = er && er.steps && er.steps[er.steps.length - 1];
-        if (!last || er.exit || !last.who || !(last.takes || []).length || ((d && d.keepers) || []).indexOf(last.who) < 0) return er;
-        const name = whoName(tid, last.who), wants = String(last.wants || '');
-        // (an animal's wants are narration that names it first: "The hungry pelican is in the way. It opens its big beak
-        // ...", not "... The hungry pelican opens its big beak ...")
-        const said = animal(tid, last.who) && wants.indexOf(cap(name) + ' ') === 0 ? 'It ' + wants.slice(name.length + 1) : wants;
-        return Object.assign({}, er, {
-            steps: er.steps.slice(0, -1),
-            exit: { keeper: last.who, needs: last.takes.slice(), todo: last.todo,
-                locked: cap(name) + ' is in the way. ' + said,
-                opens: (last.say ? last.say + ' ' : '') + cap(name) + ' moves out of the way.' }
-        });
-    }
-    /**
-     * A Free Play / Daily maze's errands for a place, as they are played (freeShape), the dressing's dice deciding the
-     * order they are tried in (the first whose stops all fit the maze is used). [errand]
-     */
-    function freeFor(tid, area, seed) {
-        const d = data(tid), all = (d && d.free && d.free[area]) || [];
-        if (!all.length) return [];
-        const r = NMM.Util.rng(NMM.Util.hash('nmm-free-errand', tid, area, String(seed)));
-        return r.shuffle(all.slice()).map(er => freeShape(tid, er));
     }
 
     return {
         item: item, sourceOf: sourceOf, stagesOf: stagesOf, whoName: whoName, atName: atName, numberWord: numberWord, animal: animal,
         status: status, begin: begin, startOver: startOver, clear: clear, moveTo: moveTo, finished: finished, isNew: isNew, helped: helped, party: party,
         explored: explored, setExplored: setExplored,
-        maze: maze, freeFor: freeFor, freeShape: freeShape, KEY: KEY
+        maze: maze, KEY: KEY
     };
 })();

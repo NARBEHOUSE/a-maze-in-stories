@@ -32,19 +32,12 @@ NMM.Settings = (function () {
     /** Walking pace (cells per second; a cell is about 4 m). Nothing is timed. */
     const WALKS = [{ name: 'Slow', k: 0.3 }, { name: 'Medium', k: 0.42 }, { name: 'Fast', k: 0.6 }];
 
-    /** Core modes, on the main menu. */
+    /** How to play an adventure, asked each time one is opened (js/ui.js chooseMode). Explore is the harder mode: it
+     *  is told nothing it has not found out, and its map shows only where you have been. Guided's glowing trail leads
+     *  to what you need, then the way out, and only Guided gets a list of things to do. */
     const MODES = [
-        // (Explore is the harder mode: no list of things to do; only Guided lists them)
-        // (Explore's map pieces together as you walk: it shows only where you have been)
-        { id: 'remember', name: 'Explore', says: 'Find the way, and anything you need, by yourself. The map shows where you have been.' },
-        // (was "Follow the Trail": its trail now leads to what you need, then the way out)
-        { id: 'follow', name: 'Guided', says: 'A glowing trail on the floor leads you to what you need, then the way out. Good for learning.' }
-    ];
-
-    const DIFFICULTIES = [
-        { id: 'easy', name: 'Easy', says: 'About 5 choices. A sound at every fork.' },
-        { id: 'medium', name: 'Medium', says: 'About 9 choices, and a loop. Sounds at most forks.' },
-        { id: 'hard', name: 'Hard', says: 'About 14 choices, loops and long dead ends. Fewer sounds.' }
+        { id: 'follow', name: 'Guided', says: 'Gives you a path to follow, with hints.' },
+        { id: 'remember', name: 'Explore', says: 'No hints or guides. More challenging.' }
     ];
 
     /** Music levels (the area tunes), as Space Explorer offers. */
@@ -55,8 +48,6 @@ NMM.Settings = (function () {
 
     const DEFAULTS = {
         mode: 'remember',
-        difficulty: 'easy',
-        theme: 'pirate',            // the adventure last picked for Free Play
         walkIndex: 1,
         look: 'regular',            // regular | contrast (Simple High Contrast)
         motion: 'full',
@@ -73,14 +64,12 @@ NMM.Settings = (function () {
 
     function clamp() {
         if (!MODES.some(m => m.id === settings.mode)) settings.mode = DEFAULTS.mode;
-        if (!DIFFICULTIES.some(d => d.id === settings.difficulty)) settings.difficulty = DEFAULTS.difficulty;
         settings.walkIndex = idx(settings.walkIndex, WALKS.length, DEFAULTS.walkIndex);
         if (settings.look !== 'contrast') settings.look = 'regular';
         settings.sound = settings.sound !== false;
         settings.volumeIndex = idx(settings.volumeIndex, VOLUMES.length, DEFAULTS.volumeIndex);
         settings.musicIndex = idx(settings.musicIndex, LEVELS.length, DEFAULTS.musicIndex);
         if (!MOTIONS.some(m => m.id === settings.motion)) settings.motion = 'full';
-        if (['pirate', 'space', 'castle'].indexOf(settings.theme) < 0) settings.theme = 'pirate';
         settings.highlightColorIndex = idx(settings.highlightColorIndex, HIGHLIGHT_COLORS.length, 0);
         if (settings.highlightStyle !== 'full') settings.highlightStyle = 'outline';
     }
@@ -89,6 +78,7 @@ NMM.Settings = (function () {
         try {
             const raw = localStorage.getItem(KEY);
             if (raw) settings = Object.assign({}, DEFAULTS, JSON.parse(raw));
+            delete settings.difficulty; delete settings.theme;      // (an older save's, from before the game was adventures only)
         } catch (e) { settings = Object.assign({}, DEFAULTS); }
         clamp();
     }
@@ -108,16 +98,13 @@ NMM.Settings = (function () {
         HIGHLIGHT_COLORS: HIGHLIGHT_COLORS,
         WALKS: WALKS,
         MODES: MODES,
-        DIFFICULTIES: DIFFICULTIES,
         VOLUMES: VOLUMES,
         get: function (key) { return settings[key]; },
         set: function (key, value) { settings[key] = value; clamp(); save(); },
         toggle: function (key) { settings[key] = !settings[key]; clamp(); save(); return settings[key]; },
         cycle: function (key, length) { settings[key] = ((settings[key] | 0) + 1) % length; save(); return settings[key]; },
-        cycleMode: function () { return cycleList('mode', MODES); },
         mode: function () { return MODES.find(m => m.id === settings.mode); },
         follow: function () { return settings.mode === 'follow'; },
-        difficulty: function (id) { return DIFFICULTIES.find(d => d.id === (id || settings.difficulty)); },
         contrast: function () { return settings.look === 'contrast'; },
         walkSpeed: function () { return WALKS[settings.walkIndex].k; },
         walkName: function () { return WALKS[settings.walkIndex].name; },
@@ -136,7 +123,7 @@ NMM.Settings = (function () {
 })();
 
 /**
- * Saved progress: how many mazes have been finished, and which (by maze key: a Free Play difficulty, a Daily date).
+ * Saved progress: how many mazes have been finished, and which (by maze key: 'camp:<adventure>:<maze>').
  * There are no points or stars (the fewest turns does not matter, and there is no point system). Saved as it happens (ACCESSIBILITY.md: Persistence).
  */
 NMM.Progress = (function () {

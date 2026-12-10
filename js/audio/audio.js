@@ -277,6 +277,7 @@ NMM.Audio = (function () {
     }
 
     function leave() {
+        roomSounds(null);
         for (const m of marks.values()) m.voice.stop();
         marks.clear();
         if (step) { stopEl(step); step = null; stepId = null; }
@@ -285,19 +286,23 @@ NMM.Audio = (function () {
         level = null; room = null; cellMap = null; lastPos = null;      // (the world stays: the way out's tune follows)
     }
 
-    /** Call every frame with the walker's position (cells), heading and whether it is walking. */
-    function update(pos, yaw, walking, dt) {
+    /**
+     * Call every frame with the walker's position (cells), heading and whether it is walking. In a walk-in room pos is
+     * null (the maze is not heard) and inRoom is true while its own sounds play (the walk screen showing).
+     */
+    function update(pos, yaw, walking, dt, inRoom) {
         dt = Math.min(0.1, dt || 0.016);
         // music fades
         if (tune && tune._target != null) { const v = tune.volume + (tune._target - tune.volume) * Math.min(1, dt * 1.5); vol(tune, v); }
         fadeOut = fadeOut.filter(f => { f.v -= dt * 0.8; if (f.v <= 0) { stopEl(f.a); return false; } vol(f.a, f.v); return true; });
-        if (!level || !pos) return;
-        lastPos = { x: pos.x, y: pos.y };
         // World sounds never mask a spoken choice or line: they dip while the voice speaks. Any speech counts: queued
         // lines, and the scan labels, screen titles and choices said at once (busy() alone missed those).
         const V = NMM.Voice;
         const speaking = !!(V && (V.idle ? !V.idle() : V.busy && V.busy()));
         duck += ((speaking ? 0.35 : 1) - duck) * Math.min(1, dt * (speaking ? 10 : 2.5));
+        if (inside) roomTick(dt, !!inRoom, speaking);
+        if (!level || !pos) return;
+        lastPos = { x: pos.x, y: pos.y };
         const g = sfx() * duck;
 
         // Footsteps: the floor under you, only while walking (the loop; quiet while single steps are on).
@@ -357,6 +362,46 @@ NMM.Audio = (function () {
         for (const m of marks.values()) m.voice.stop();
         marks.clear();
         if (step) { stopEl(step); step = null; stepId = null; }
+        if (inside && inside.loop) inside.loop.stop();
+    }
+
+    // --- a walk-in room's own sounds (data/rooms.js sound; js/main.js going in and out) --------------------------------
+    //
+    // Inside, the maze is not heard; the room has its own sounds: now and then one of them, softly, from somewhere in
+    // the room (never over the voice: it waits), and one quiet sound that keeps going while you are in it (a clock
+    // ticking on the wall), kept under the voice like a landmark and dipping while anything is said.
+    const ROOM_SHOT = 0.32, ROOM_LOOP = 0.5;
+    let inside = null;
+    /** Into a room (its data/rooms.js entry), or out of it (null). */
+    function roomSounds(def) {
+        if (inside && inside.loop) inside.loop.stop();
+        inside = null;
+        if (!def) return;
+        hush();
+        const s = def.sound || {}, every = s.every || [10, 18];
+        inside = { ambience: (s.ambience || []).filter(has), every: every, next: 2.5 + Math.random() * 2.5, loop: null, k: 1, last: null };
+        if (s.loop && has(s.loop)) {
+            inside.loop = new Placed(s.loop, true);
+            inside.loop.set(0, 0);
+            inside.k = under(CAP_LANDMARK, [[s.loop, ROOM_LOOP]]);
+        }
+    }
+    function roomTick(dt, on, speaking) {
+        const g = sfx() * duck;
+        if (inside.loop) {
+            if (on && g > 0) { inside.loop.set(ROOM_LOOP * inside.k * g, 0.45); inside.loop.start(); }
+            else inside.loop.stop();
+        }
+        if (!on || !inside.ambience.length) return;
+        inside.next -= dt;
+        if (inside.next > 0) return;
+        if (speaking) { inside.next = 1.2; return; }
+        // (one of its sounds, not the one just heard when there are more, from a different side each time)
+        const pool = inside.ambience.length > 1 ? inside.ambience.filter(id => id !== inside.last) : inside.ambience;
+        const id = pool[Math.floor(Math.random() * pool.length)];
+        inside.last = id;
+        shot(id, ROOM_SHOT, (Math.random() * 2 - 1) * 0.8);
+        inside.next = inside.every[0] + Math.random() * (inside.every[1] - inside.every[0]);
     }
 
     // --- footsteps, one at a time ---------------------------------------------------------------------------------
@@ -427,7 +472,9 @@ NMM.Audio = (function () {
     return {
         enter: enter, leave: leave, update: update, hush: hush, music: music, refreshVolumes: refreshVolumes,
         shot: shot, hear: hear, stopPreview: stopPreview, choiceKnock: choiceKnock, silence: silence, has: has,
-        footstep: footstep, singleSteps: singleSteps,
+        footstep: footstep, singleSteps: singleSteps, roomSounds: roomSounds,
+        /** In a walk-in room now (its sounds playing or held). */
+        inRoom: function () { return !!inside; },
         /** The tune playing now ('music_<id>'), or null. */
         current: function () { return tuneId; },
         /** The room you are in ('wood', 'cave', 'metal', 'hall') or null outdoors. */

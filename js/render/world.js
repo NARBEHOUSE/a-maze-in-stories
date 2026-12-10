@@ -508,7 +508,9 @@ NMM.World = (function () {
             halo: (x, y, z, s, color, fire) => halo(x, y, z, s * 0.7, color, fire),
             grade: gradeNow,
             // (whether a hanging lantern swings here, hung by js/render/life.js on its own pivot: the ship's hold)
-            swayLamp: (l, top) => !!(NMM.Life && NMM.Life.swayLamp && NMM.Life.swayLamp(lv, l, top, contrast, calm))
+            swayLamp: (l, top) => !!(NMM.Life && NMM.Life.swayLamp && NMM.Life.swayLamp(lv, l, top, contrast, calm)),
+            // (a walk-in room seen through its doorway as it is now: main.js, { visit, item })
+            walkin: opts.walkin || null, calm: calm
         });
         const H = kit.height;
         kitInfo = kit;
@@ -1753,6 +1755,7 @@ NMM.World = (function () {
     function update(dt) {
         if (!root) return;
         time += dt;
+        if (kitInfo && kitInfo.tick) kitInfo.tick(dt);
         const cx = camera.position.x, cz = camera.position.z;
         for (const b of billboards) {
             let a = Math.atan2(cx - b.x, cz - b.z);
@@ -1983,8 +1986,9 @@ NMM.World = (function () {
         grp.rotation.y = e.face;                                   // (its face toward the square)
         root.add(grp);
         const T = P.ring && hasTex(P.ring) ? tex(P.ring) : null, rock = litMat(T ? 0xffffff : 0x8a7aa0, e.x, e.z, T ? { map: T } : undefined);
-        const step = new THREE.Mesh(new THREE.BoxGeometry(2 * R + 0.8, 0.3, 0.8), rock);
-        step.position.set(0, 0.15, 0.05);
+        // (a little over a kerb as high as it, along the wall behind: level with it, their tops showed through each other)
+        const step = new THREE.Mesh(new THREE.BoxGeometry(2 * R + 0.8, 0.32, 0.8), rock);
+        step.position.set(0, 0.16, 0.05);
         const ring = new THREE.Mesh(new THREE.TorusGeometry(R, 0.2, 14, 56), rock);
         ring.position.set(0, cy, 0);
         grp.add(step, ring);
@@ -2827,7 +2831,23 @@ NMM.World = (function () {
         }
     }
 
-    function render() { if (renderer && root) renderer.render(scene, camera); }
+    /**
+     * A walk-in room (js/render/room.js) is its own small scene, drawn in place of the maze while you are in it, with
+     * the same renderer and camera (js/main.js sets it going in, and back to null coming out).
+     */
+    let roomScene = null;
+    function setInterior(s) { roomScene = s || null; }
+    function render() { if (renderer && (roomScene || root)) renderer.render(roomScene || scene, camera); }
+    /** Where on the screen (CSS pixels { x, y }) a point { x, y, z } of the scene drawn now is: null out of view. */
+    function project(p) {
+        if (!camera || !renderer || !renderer.domElement || !p) return null;
+        camera.updateMatrixWorld();
+        const v = new THREE.Vector3(p.x, p.y, p.z).project(camera);
+        if (!(v.z < 1) || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return null;
+        const r = renderer.domElement.getBoundingClientRect ? renderer.domElement.getBoundingClientRect() : null;
+        if (!r || !r.width) return null;
+        return { x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height };
+    }
 
     return {
         init: init, build: build, highlight: highlight, hop: hop, setPose: setPose, update: update, render: render, resize: resize,
@@ -2836,6 +2856,8 @@ NMM.World = (function () {
         landmarkOutside: function (j) { return landmarkOutside(j); },
         /** What the maze kit built (spots, lamps, overlooks), for tools and tests. */
         kit: function () { return kitInfo; },
+        /** The walk-in rooms seen through their doorways built again as they are now (main.js: a thing taken, someone helped). */
+        refurnish: function () { if (kitInfo && kitInfo.refurnish) kitInfo.refurnish(); },
         // the errand's things (main.js, after every build and as they change)
         setWayOutShut: setWayOutShut, setWant: setWant, setTrail: setTrail, setFinds: setFinds, setKeeper: setKeeper,
         // the people you helped, happy; where someone's hands are on the screen (the hand-over)
@@ -2851,6 +2873,8 @@ NMM.World = (function () {
         unlockGate: unlockGate, unlocking: unlocking,
         // walking out through a way in or out, and in through one (main.js: Go Back, Go On, coming through a door)
         walkOut: walkOut, walkIn: walkIn, walkingThrough: walkingThrough,
+        // a walk-in room drawn in place of the maze, and where a point of it is on the screen (main.js)
+        setInterior: setInterior, inside: () => !!roomScene, project: project,
         CELL: CELL, EYE: EYE
     };
 })();

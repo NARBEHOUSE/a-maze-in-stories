@@ -1,17 +1,17 @@
 /**
  * NARBE A Maze In Stories - screens and what each one scans.
  *
- *   menu        (Carry On: <place>), Campaign, Free Play, Daily Maze, Play Mode: <mode>, How to Play, Settings,
- *               Exit Game
- *   adventures  Pirate Adventure, Space Adventure, Haunted Castle, Back          (Campaign)
+ *   menu        Play, How to Play, Settings, Exit Game
+ *   adventures  (Play) Pirate Adventure, Space Adventure, Haunted Castle, Back
+ *   mode        (each time an adventure is opened) how to play it: Guided (a path to follow, with hints), Explore (no
+ *               hints or guides, more challenging), Back. Then its story the first time, else its journey.
  *   journey     an adventure (after its story, the first time): where its journey is (the world map, the maze you
  *               are in), Carry On, Start Over (asks first), Hear the Story, Back. There is no list of mazes: you
- *               go on through each maze's way out, and back through its way in.
- *   themes      Pirate, Space, Castle, Back                                     (Free Play)
- *   pick        Easy, Medium, Hard, Back                                        (Free Play / Daily Maze)
+ *               go on through each maze's way out, and back through its way in. Every adventure is kept where you
+ *               left it, so the menu has no Carry On of its own.
  *   story       a painted scene read aloud (the scan waits; any press stops it): Continue, Hear It Again
- *   brief       before every maze: the scenario (Guided also hears what is going on here), the adventure's world map
- *               (or the destination's picture), where you are going, and the Play Mode, read aloud: Start Exploring
+ *   brief       before every maze: the scenario (Guided also hears what is going on here), the adventure's world map,
+ *               where you are going, and how you are playing (Guided or Explore), read aloud: Start Exploring
  *               (or Carry On and Start Over, which asks first, when this maze has an attempt going), Preview the Map
  *               (Guided only: Explore's map is where you have been), Hear It Again, Back
  *   study       Preview the Map (Guided): the maze's map (layout only): Start Exploring, Hear the Way, Just the Turns,
@@ -28,11 +28,8 @@
  *   peek        Peek Map (from Pause): you-are-here on the map (never the things in the maze): Back to the Maze, Show
  *               the Way (Guided only: to the way out), Whole Map / Close Up. Explore's map is only where you have been
  *               (only the map and where you are on it); Whole Map fits that part.
- *   result      (Free Play and the Daily Maze) the place you reached, who you helped, the treasure, and (Explore) "You
- *               found the way without the map!" when Peek Map was never opened: Free Play: New
- *               Maze, Same Maze Again, Main Menu; Daily: Same Maze Again, Free Play, Main Menu. A campaign maze has no
- *               result: its way out goes straight on into the next maze's briefing.
- *   pause       Continue, Peek Map, Items, Restart Maze (asks first), Settings, How to Play, I Need Help, Main Menu,
+ *               There is no result screen: a maze's way out goes straight on into the next maze's briefing.
+ *   pause      Continue, Peek Map, Items, Restart Maze (asks first), Settings, How to Play, I Need Help, Main Menu,
  *               Exit Game
  *   items       (Pause > Items) what you carry first, and what each thing is for; Explore lists only what you have now,
  *               Guided every thing and where to get it; Back
@@ -40,7 +37,8 @@
  *               Auto Scan, Scan Speed, Sound Effects, Volume, Music, Graphics, Reset Progress (asks first), Back
  *   confirm     the box that asks before Restart Maze, Start Over and Reset Progress: what it undoes, then Keep
  *               Playing (first) and the thing itself (so a maze is never reset by accident)
- *   help        How to Play (printed and read from the same lines), Back
+ *   help        How to Play: five slides, each a little moving picture of the game and a few lines, read aloud as it
+ *               is shown (printed and read from the same lines). Next (Done on the last), Previous, Hear It Again, Back
  *
  * Every new screen (and every junction stop) is a new scan context, so it opens with nothing
  * highlighted, parked when Parking is on.
@@ -63,13 +61,11 @@ NMM.UI = (function () {
     const el = {};
     let screen = 'loading';
     let settingsFrom = 'menu', helpFrom = 'menu';
-    let pickKind = 'free';
     let confirmBox = null;              // the confirmation box: { title, text, keep, go, onKeep, onGo }
     let junctionKey = 0;
     let storyNext = null;
-    let resultKind = 'free';
 
-    const SCREENS = ['loading', 'menu', 'adventures', 'journey', 'themes', 'pick', 'story', 'brief', 'study', 'peek', 'result', 'pause', 'items', 'settings', 'help', 'confirm', 'error'];
+    const SCREENS = ['loading', 'menu', 'adventures', 'mode', 'journey', 'story', 'brief', 'study', 'peek', 'pause', 'items', 'settings', 'help', 'confirm', 'error'];
     const ARROWS = { left: 'M30 50 H70 M30 50 L48 32 M30 50 L48 68', straight: 'M50 74 V26 M50 26 L32 44 M50 26 L68 44', right: 'M70 50 H30 M70 50 L52 32 M70 50 L52 68',
         back: 'M66 78 V42 A16 16 0 0 0 34 42 V72 M34 72 L20 58 M34 72 L48 58',
         out: 'M58 34 V22 H24 V78 H58 V66 M40 50 H84 M70 36 L84 50 L70 64' };       // (a doorway, and out through it)
@@ -119,8 +115,6 @@ NMM.UI = (function () {
         if (!it.info && hasArt(it.art)) { const i = node('img', cls, parent); i.alt = ''; i.src = artUrl(it.art); return i; }
         return node('span', cls + ' nmm-pic-word' + (it.info ? ' nmm-pic-info' : ''), parent, it.short || it.name || '');
     }
-    /** "the cook", "the cook and the goat", "the cook, the goat and the crab". */
-    const listSaid = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
     /** How many you have, on the corner of a thing's picture (only when it is more than one). */
     function countBadge(parent, it) {
         if ((it.count | 0) > 1) node('span', 'nmm-count', parent, '×' + it.count);
@@ -162,41 +156,58 @@ NMM.UI = (function () {
         el.cGoOn = button('nmm-choice', el.bar, 'Go On', 'green'); icon(el.cGoOn, ARROWS.out);
         el.cGoBack = button('nmm-choice', el.bar, 'Go Back', 'green'); icon(el.cGoBack, ARROWS.out);
         el.cExplore = button('nmm-choice', el.bar, 'Turn Around', 'blue'); icon(el.cExplore, ARROWS.back);
+        // At a walk-in room's doorway: go in, or walk on. Inside: its walls, each named by what is on it (left, front,
+        // right, as the ways at a fork), then Leave (back out through the door behind you).
+        el.cGoIn = button('nmm-choice', el.bar, 'Go In', 'green'); icon(el.cGoIn, ARROWS.out);
+        el.cWalkOn = button('nmm-choice', el.bar, 'Walk On', 'blue'); icon(el.cWalkOn, ARROWS.straight);
+        // Turned to look into a room beside the path at something in it: take it (the button says what: "Take Keycard").
+        el.cTake = button('nmm-choice', el.bar, 'Take', 'green');
+        el.wall = {};
+        for (const [side, turn] of [['left', 'left'], ['front', 'straight'], ['right', 'right']]) { el.wall[side] = button('nmm-choice nmm-wall', el.bar, '', 'blue'); icon(el.wall[side], ARROWS[turn]); }
+        el.cLeave = button('nmm-choice', el.bar, 'Leave', 'blue'); icon(el.cLeave, ARROWS.back);
+        for (const b of [el.cGoIn, el.cWalkOn, el.cTake, el.wall.left, el.wall.front, el.wall.right, el.cLeave]) b.hidden = true;
         el.cPause = button('nmm-choice nmm-choice-small', el.bar, 'Pause', 'slate');
 
         // Main menu.
         let c = card('menu', true, 'nmm-card-menu');
         node('h1', 'nmm-title nmm-logo', c, LOGO);
         node('p', 'nmm-sub', c, 'Find the way. Remember where you have been.');
-        // Two columns (eight buttons in one column ran off the bottom of the screen); reading order = scan order. The
-        // Play Mode sits under what it changes; no row has a gap.
+        // Two columns, reading order = scan order: Play on its own row, then How to Play and Settings, then Exit Game.
         let list = node('div', 'nmm-list nmm-grid2', c);
-        el.mCarry = button('nmm-span2', list, 'Carry On', 'green');
-        el.mCampaign = button('nmm-span2', list, 'Campaign', 'green');
-        el.mFree = button('', list, 'Free Play', 'blue');
-        el.mDaily = button('', list, 'Daily Maze', 'blue');
-        el.mMode = button('nmm-span2', list, '', 'plum');
+        el.mPlay = button('nmm-span2', list, 'Play', 'green');
         el.mHelp = button('', list, 'How to Play', 'teal');
         el.mSettings = button('', list, 'Settings', 'teal');
         el.mExit = button('nmm-span2', list, 'Exit Game', 'slate');
 
-        // Adventures (Campaign) and adventure pick (Free Play): three painted tiles.
-        ['adventures', 'themes'].forEach(name => {
-            const c2 = card(name, false, 'nmm-card-wide');
-            el[name + 'Title'] = node('h1', 'nmm-title', c2, name === 'adventures' ? 'Choose an Adventure' : 'Free Play');
-            el[name + 'Sub'] = node('p', 'nmm-sub', c2, '');
-            const row = node('div', 'nmm-tiles', c2);
-            el[name + 'Tiles'] = THEMES.map(tid => {
-                const b = button('nmm-tile', row, null, null);
-                const pic = node('div', 'nmm-tile-pic', b);
-                pic.style.backgroundImage = texUrl(tid + '/key');
-                node('span', 'nmm-tile-name', b, T(tid).name);
-                node('span', 'nmm-tile-info', b, '');
-                b.dataset.theme = tid;
-                return b;
-            });
-            const l2 = node('div', 'nmm-list nmm-list-row', c2);
-            el[name + 'Back'] = button('', l2, '← Back', 'slate');
+        // Adventures: three painted tiles.
+        c = card('adventures', false, 'nmm-card-wide');
+        node('h1', 'nmm-title', c, 'Choose an Adventure');
+        node('p', 'nmm-sub', c, 'Three story adventures, ten mazes each');
+        const row = node('div', 'nmm-tiles', c);
+        el.adventuresTiles = THEMES.map(tid => {
+            const b = button('nmm-tile', row, null, null);
+            const pic = node('div', 'nmm-tile-pic', b);
+            pic.style.backgroundImage = texUrl(tid + '/key');
+            node('span', 'nmm-tile-name', b, T(tid).name);
+            node('span', 'nmm-tile-info', b, '');
+            b.dataset.theme = tid;
+            return b;
+        });
+        list = node('div', 'nmm-list nmm-list-row', c);
+        el.adventuresBack = button('', list, '← Back', 'slate');
+
+        // How to play the adventure just picked (asked every time one is opened).
+        c = card('mode', true);
+        el.modeTitle = node('h1', 'nmm-title', c, '');
+        node('p', 'nmm-sub', c, 'How do you want to play?');
+        list = node('div', 'nmm-list', c);
+        el.oGuided = button('nmm-row', list, null, 'green');
+        el.oExplore = button('nmm-row', list, null, 'blue');
+        el.oBack = button('', list, '← Back', 'slate');
+        [[el.oGuided, 'follow'], [el.oExplore, 'remember']].forEach(([b, id]) => {
+            const m = S().MODES.find(x => x.id === id);
+            node('span', 'nmm-row-label', b, m.name);
+            node('span', 'nmm-row-value', b, m.says);
         });
 
         // An adventure's journey: the world map with where you are ringed, and how far you have come.
@@ -211,16 +222,6 @@ NMM.UI = (function () {
         el.jStory = button('', list, 'Hear the Story', 'plum');
         el.jBack = button('', list, '← Back', 'slate');
 
-        // Difficulty pick.
-        c = card('pick', true);
-        el.pickTitle = node('h1', 'nmm-title', c, 'Free Play');
-        el.pickSub = node('p', 'nmm-sub', c, '');
-        list = node('div', 'nmm-list', c);
-        el.pEasy = button('nmm-row', list, null, 'green');
-        el.pMedium = button('nmm-row', list, null, 'blue');
-        el.pHard = button('nmm-row', list, null, 'plum');
-        el.pBack = button('', list, '← Back', 'slate');
-
         // Story: a painted scene (or the level's goal over the adventure's picture), read aloud.
         screenEl('story', 'nmm-story');
         el.storyBg = node('div', 'nmm-story-bg', el.story);
@@ -234,12 +235,10 @@ NMM.UI = (function () {
         el.sContinue = button('nmm-choice', list, 'Continue', 'green');
         el.sHear = button('nmm-choice', list, 'Hear It Again', 'blue');
 
-        // Briefing: the scenario, the world map (campaign) or the destination's picture, the objective.
+        // Briefing: the scenario, the adventure's world map, the objective.
         screenEl('brief', 'nmm-story nmm-brief');
         el.briefBg = node('div', 'nmm-story-bg', el.brief);
         el.briefMap = node('canvas', 'nmm-brief-map', el.brief);
-        el.briefGoalArt = node('img', 'nmm-story-goal nmm-brief-art', el.brief);
-        el.briefGoalArt.alt = '';
         const bb = node('div', 'nmm-story-box', el.brief);
         el.briefTitle = node('h2', 'nmm-story-title', bb, '');
         el.briefText = node('p', 'nmm-story-text', bb, '');
@@ -276,15 +275,6 @@ NMM.UI = (function () {
         el.kBack = button('', list, 'Back to the Maze', 'green');
         el.kWay = button('', list, 'Show the Way', 'blue');
         el.kZoom = button('', list, 'Whole Map', 'teal');
-
-        // Result (Free Play and the Daily Maze).
-        c = card('result', true);
-        el.resultTitle = node('h1', 'nmm-title', c, 'You made it!');
-        el.resultLines = node('div', 'nmm-result-lines', c);
-        list = node('div', 'nmm-list', c);
-        el.rA = button('', list, '', 'green');
-        el.rB = button('', list, '', 'blue');
-        el.rC = button('', list, '', 'slate');
 
         // Pause.
         c = card('pause', true);
@@ -323,12 +313,37 @@ NMM.UI = (function () {
         node('h1', 'nmm-title', c, 'Settings');
         el.settingsList = node('div', 'nmm-settings', c);
 
-        // How to Play.
-        c = card('help');
-        el.helpTitle = button('nmm-help-title', c, 'How to Play', 'teal');
-        el.helpBody = node('div', 'nmm-help-body', c);
-        list = node('div', 'nmm-list', c);
-        el.helpBack = button('', list, '← Back', 'slate');
+        // How to Play: a slide at a time, a little moving picture of the game beside a few lines (see slides()).
+        c = card('help', false, 'nmm-card-wide nmm-howto');
+        node('h1', 'nmm-title', c, 'How to Play');
+        const dots = node('div', 'nmm-howto-dots', c);
+        el.helpDots = slides().map(() => node('span', 'nmm-howto-dot', dots));
+        el.helpStep = node('span', 'nmm-howto-step', dots, '');
+        const slide = node('div', 'nmm-howto-slide', c);
+        el.helpPic = node('div', 'nmm-howto-pic', slide);
+        const tiles = node('div', 'nmm-howto-tiles', el.helpPic);
+        node('div', 'nmm-howto-tiles-title', tiles, 'Choose an Adventure');
+        el.helpTiles = THEMES.map(tid => {
+            const t = node('div', 'nmm-howto-tile', tiles);
+            node('div', 'nmm-howto-tile-pic', t).style.backgroundImage = texUrl(tid + '/key');
+            node('span', '', t, T(tid).name);
+            t.dataset.theme = tid;
+            return t;
+        });
+        el.helpBag = node('div', 'nmm-howto-bag', el.helpPic);
+        el.helpBar = node('div', 'nmm-howto-bar', el.helpPic);
+        el.helpBar.setAttribute('aria-hidden', 'true');
+        const words = node('div', 'nmm-howto-text', slide);
+        el.helpName = node('h2', 'nmm-howto-name', words, '');
+        el.helpBody = node('div', 'nmm-help-body', words);
+        list = node('div', 'nmm-list nmm-howto-nav', c);
+        el.helpNext = button('nmm-howto-next', list, 'Next', 'green');
+        el.helpNext.appendChild(icon(el.helpNext, ARROWS.right));
+        el.helpDone = button('nmm-howto-next', list, 'Done', 'green');
+        const navRow = node('div', 'nmm-howto-row', list);
+        el.helpPrev = button('', navRow, 'Previous', 'blue'); icon(el.helpPrev, ARROWS.left);
+        el.helpRead = button('', navRow, 'Hear It Again', 'teal');
+        el.helpBack = button('', navRow, '← Back', 'slate');
 
         // Error and loading.
         c = card('error', true);
@@ -347,15 +362,16 @@ NMM.UI = (function () {
 
         NMM.Input.onHighlight(function (item) {
             const id = item && item.id;
-            if (id && id.indexOf('turn:') === 0) G().previewTurn(id.slice(5));
+            if (id && id.indexOf('wall:') === 0) G().previewWall(id === 'wall:leave' ? 'back' : id.slice(5));   // (a walk-in room's walls; Leave faces the door)
+            else if (id && id.indexOf('turn:') === 0) G().previewTurn(id.slice(5));
             else if (id === 'exit:explore' || id === 'door:explore') G().previewTurn('back');   // (the way out's and the way in's Turn Around)
-            else if (screen === 'walk') G().previewTurn(null);
+            else if (screen === 'walk') { G().previewTurn(null); G().previewWall(null); }
             if (item && item.el && item.el.scrollIntoView && ['settings', 'items'].indexOf(screen) >= 0) item.el.scrollIntoView({ block: 'nearest' });
         });
 
         applyLook();
         if (window.NarbeVoiceManager && window.NarbeVoiceManager.onSettingsChange) window.NarbeVoiceManager.onSettingsChange(() => { if (screen === 'settings') { renderSettings(); NMM.Input.refresh(false); } });
-        if (window.NarbeScanManager && window.NarbeScanManager.subscribe) window.NarbeScanManager.subscribe(() => { if (screen === 'settings') renderSettings(); if (screen === 'help') renderHelp(); });
+        if (window.NarbeScanManager && window.NarbeScanManager.subscribe) window.NarbeScanManager.subscribe(() => { if (screen === 'settings') renderSettings(); if (screen === 'help') renderHelp(true); });
     }
 
     function applyLook() {
@@ -373,11 +389,10 @@ NMM.UI = (function () {
         el.root.dataset.screen = name;
         for (const n of SCREENS) if (el[n]) el[n].classList.toggle('show', n === name);
         el.hud.classList.toggle('show', name === 'walk');
-        el.backdrop.classList.toggle('show', ['menu', 'adventures', 'themes', 'journey', 'pick', 'settings', 'help', 'confirm', 'loading', 'error'].indexOf(name) >= 0 && !G().level());
-        if (name === 'menu') renderMenu();
-        if (name === 'adventures' || name === 'themes') renderTiles(name);
+        el.backdrop.classList.toggle('show', ['menu', 'adventures', 'mode', 'journey', 'settings', 'help', 'confirm', 'loading', 'error'].indexOf(name) >= 0 && !G().level());
+        if (name === 'adventures') renderTiles();
+        if (name === 'mode') el.modeTitle.textContent = T(advTheme).name;
         if (name === 'journey') renderJourney();
-        if (name === 'pick') renderPick();
         if (name === 'pause') renderPause();
         if (name === 'items') renderItems();
         if (name === 'settings') renderSettings();
@@ -411,15 +426,7 @@ NMM.UI = (function () {
     function current() { return screen; }
     function inPlay() { return screen === 'walk' || screen === 'study' || screen === 'peek' || screen === 'story' || screen === 'brief'; }
 
-    function carryName(a) { return a ? T(a.theme).short + ' · ' + a.place : ''; }
-    function renderMenu() {
-        setText(el.mMode, 'Play Mode: ' + S().mode().name);
-        const a = G().savedWalk();
-        el.mCarry.hidden = !a;
-        if (a) setText(el.mCarry, 'Carry On: ' + carryName(a));
-    }
-
-    // --- campaign ----------------------------------------------------------------------------------------
+    // --- adventures ---------------------------------------------------------------------------------------
 
     let advTheme = 'pirate';
     /** How far an adventure's journey has come: { started, ended, at, total, area (the place it is in), done (mazes
@@ -431,22 +438,31 @@ NMM.UI = (function () {
         return { started: j.started, ended: j.ended, at: j.at, from: j.from, total: j.total, area: L.area, done: j.reached, left: left };
     }
 
-    function renderTiles(name) {
-        if (name === 'adventures') { el.adventuresSub.textContent = 'Three story adventures, ten mazes each'; }
-        else { el.themesSub.textContent = 'A new maze every time. Pick a world.'; }
-        el[name + 'Tiles'].forEach(b => {
-            const tid = b.dataset.theme, info = b.querySelector('.nmm-tile-info');
-            if (name === 'adventures') {
-                const p = journeyInfo(tid);
-                info.textContent = !p.started ? 'New!' : p.ended ? 'Finished!' : 'Maze ' + (p.at + 1) + ' of ' + p.total;
-            } else info.textContent = T(tid).says;
+    function renderTiles() {
+        el.adventuresTiles.forEach(b => {
+            const p = journeyInfo(b.dataset.theme);
+            b.querySelector('.nmm-tile-info').textContent = !p.started ? 'New!' : p.ended ? 'Finished!' : 'Maze ' + (p.at + 1) + ' of ' + p.total;
         });
     }
-    function tileSpeak(name, tid) {
-        if (name === 'themes') return T(tid).name + '. ' + T(tid).says;
+    function tileSpeak(tid) {
         const p = journeyInfo(tid);
         if (!p.started) return T(tid).name + '. ' + T(tid).says;
         return T(tid).name + '. ' + (p.ended ? 'Finished!' : 'Maze ' + (p.at + 1) + ' of ' + p.total + '.');
+    }
+
+    /** How to play an adventure, asked each time one is opened: Guided or Explore. */
+    function chooseMode(tid) {
+        advTheme = tid;
+        show('mode', T(tid).name + '. How do you want to play? Guided, or Explore.');
+    }
+    function modeScannables() {
+        const pick = id => () => { S().set('mode', id); G().openAdventure(advTheme); };
+        const says = id => { const m = S().MODES.find(x => x.id === id); return m.name + '. ' + m.says; };
+        return [
+            { id: 'mode:follow', el: el.oGuided, speak: says('follow'), action: pick('follow') },
+            { id: 'mode:remember', el: el.oExplore, speak: says('remember'), action: pick('remember') },
+            { id: 'mode:back', el: el.oBack, speak: 'Back', action: () => show('adventures', 'Choose an adventure.') }
+        ];
     }
 
     /** An adventure's journey screen. */
@@ -495,32 +511,6 @@ NMM.UI = (function () {
             { id: 'journey:back', el: el.jBack, speak: 'Back', action: () => show('adventures', 'Choose an adventure.') }
         );
         return items;
-    }
-
-    // --- free play / daily -----------------------------------------------------------------------------
-
-    let freeTheme = 'pirate';
-    function pickFor(kind, tid) {
-        pickKind = kind;
-        if (tid) freeTheme = tid;
-        if (kind === 'daily') freeTheme = dailyTheme();
-        show('pick', kind === 'daily' ? 'Daily Maze for ' + spokenDate() + ': ' + T(freeTheme).name + '. Everyone gets the same maze today. Choose how hard.' : T(freeTheme).name + '. Choose how hard.');
-    }
-    function dailyTheme() { const d = new Date(); const day = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); return THEMES[day % 3]; }
-    function spokenDate() {
-        try { return new Date().toLocaleDateString(undefined, { month: 'long', day: 'numeric' }); } catch (e) { return U.today(); }
-    }
-    /** Today's Daily Maze at difficulty `diff` has been finished (main.js resultKey: 'daily:<date>:<diff>'). */
-    const doneToday = diff => pickKind === 'daily' && NMM.Progress.finished('daily:' + U.today() + ':' + diff) > 0;
-    function renderPick() {
-        el.pickTitle.textContent = pickKind === 'daily' ? 'Daily Maze' : T(freeTheme).name;
-        el.pickSub.textContent = pickKind === 'daily' ? spokenDate() + ' · ' + T(freeTheme).name : 'A new maze every time';
-        [['easy', el.pEasy], ['medium', el.pMedium], ['hard', el.pHard]].forEach(([id, b]) => {
-            const d = S().difficulty(id);
-            b.innerHTML = '';
-            node('span', 'nmm-row-label', b, d.name);
-            node('span', 'nmm-row-value', b, doneToday(id) ? 'Done today ✓' : d.says);
-        });
     }
 
     // --- story ------------------------------------------------------------------------------------------
@@ -716,11 +706,39 @@ NMM.UI = (function () {
      *  is open) and Turn Around at the way out, Go Back and Turn Around at the way in; Pause all the way. */
     function setWalkButtons() {
         el.cContinue.hidden = !listening;
+        const all = [el.cLeft, el.cStraight, el.cRight, el.cBack, el.cGoOn, el.cGoBack, el.cExplore, el.cGoIn, el.cWalkOn, el.cTake, el.wall.left, el.wall.front, el.wall.right, el.cLeave, el.cPause];
         if (listening) {
-            for (const b of [el.cLeft, el.cStraight, el.cRight, el.cBack, el.cGoOn, el.cGoBack, el.cExplore, el.cPause]) b.hidden = true;
+            for (const b of all) b.hidden = true;
             el.bar.classList.add('show');
             return;
         }
+        // Turned to look into a room at something in it: Take (what it takes), Pause.
+        if (G().atFind()) {
+            for (const b of all) b.hidden = true;
+            el.cTake.hidden = false;
+            setText(el.cTake, G().findLabel());
+            el.cPause.hidden = false;
+            el.bar.classList.add('show');
+            return;
+        }
+        // A walk-in room's doorway (Go In, Walk On), or inside it (its walls, Leave; nothing while you walk in or out)
+        const inside = G().inside(), doorway = !inside && G().atDoorway();
+        if (inside || doorway) {
+            for (const b of all) b.hidden = true;
+            el.cGoIn.hidden = el.cWalkOn.hidden = !doorway;
+            const ready = inside && G().roomReady(), guide = G().roomGuide();
+            for (const w of ready ? G().roomWalls() : []) {
+                const b = el.wall[w.side];
+                b.hidden = false;
+                setText(b, wallLabel(w.name));
+                b.classList.toggle('nmm-wanted', guide === w.side);
+            }
+            el.cLeave.hidden = !ready;
+            el.cPause.hidden = false;
+            el.bar.classList.add('show');
+            return;
+        }
+        for (const b of [el.cGoIn, el.cWalkOn, el.cTake, el.wall.left, el.wall.front, el.wall.right, el.cLeave]) b.hidden = true;
         const door = G().canGoBack(), at = G().atStop() && !door, out = G().atWayOut(), on = G().walkOn();
         const opts = at ? G().options() : [];
         const has = t => opts.some(e => e.turn === t);
@@ -775,9 +793,20 @@ NMM.UI = (function () {
     function wayIn(line) { stopScreen(line); }
     /** On the way to the next stop: a new scan context (Pause), opening with nothing highlighted. */
     function walking(line) { stopScreen(line); }
+    /** A walk-in room's doorway: a new scan context (Go In, Walk On, Pause). */
+    function doorway(line) { stopScreen(line); }
+    /** Turned to look into a room at something in it: a new scan context (Take, Pause). */
+    function find(line) { stopScreen(line); }
+    /** Inside a walk-in room: a new scan context (its walls, Leave, Pause), opening with nothing highlighted; `line` is
+     *  said first (o.listen: Auto Scan's Continue first). */
+    function room(line, o) { stopScreen(line, o); }
+    /** A wall's button and its spoken name: what is on it ("the cook's apron" -> "Cook's Apron"). */
+    function wallLabel(name) { return String(name || '').replace(/^(the|a|an) /i, '').replace(/(^|\s)(\S)/g, (m, sp, c) => sp + c.toUpperCase()); }
 
     /** Guided: said with the way the glowing trail goes (to the next thing to do, or the way out). */
     const TRAIL = '. The trail goes this way';
+    /** Guided, inside a walk-in room: said with the wall that has what you came for (or who you came to see). */
+    const WANTED = '. What you came for', WANTED_WHO = '. Who you came to see';
     function trailWord(e) { return S().follow() && e.guide ? TRAIL : ''; }
     /** Guided at a door: where the trail leads now ('back' | 'stop' | 'exit'), or null. */
     function guideKind() { const x = S().follow() && G().guideNow(); return x ? x.kind : null; }
@@ -785,7 +814,24 @@ NMM.UI = (function () {
         if (!G().walkOn()) return [];                  // the walk is over: any press does nothing here
         if (listening) return [{ id: 'continue', el: el.cContinue, speak: 'Continue', action: continueOn }];
         const items = [];
-        if (G().canGoBack()) {
+        if (G().inside()) {
+            // (its walls, left to right, the empty ones left out, then Leave; nothing while you walk in or out)
+            if (G().roomReady()) {
+                const wallOf = side => G().roomWalls().find(q => q.side === side) || null;
+                const nameOf = side => { const w = wallOf(side); return w ? w.name : ''; };
+                G().roomWalls().forEach(w => items.push({
+                    id: 'wall:' + w.side, el: el.wall[w.side],
+                    speak: () => wallLabel(nameOf(w.side)) + (G().roomGuide() === w.side ? ((wallOf(w.side) || {}).who ? WANTED_WHO : WANTED) : ''),
+                    action: () => G().useWall(w.side)
+                }));
+                items.push({ id: 'wall:leave', el: el.cLeave, speak: 'Leave', action: () => G().leaveRoom() });
+            }
+        } else if (G().atFind()) {
+            items.push({ id: 'find:take', el: el.cTake, speak: () => G().findSay(), action: () => G().takeFind() });
+        } else if (G().atDoorway()) {
+            items.push({ id: 'door:in', el: el.cGoIn, speak: () => 'Go In' + (G().doorGuided() ? TRAIL : ''), action: () => G().goIn() },
+                { id: 'door:on', el: el.cWalkOn, speak: 'Walk On', action: () => G().walkOnFromDoor() });
+        } else if (G().canGoBack()) {
             items.push({ id: 'door:back', el: el.cGoBack, speak: () => 'Go Back' + (guideKind() === 'back' ? TRAIL : ''), action: () => G().goBack() },
                 { id: 'door:explore', el: el.cExplore, speak: () => 'Turn Around' + (guideKind() && guideKind() !== 'back' ? TRAIL : ''), action: () => G().choose('back') });
         } else if (G().atStop()) {
@@ -823,19 +869,15 @@ NMM.UI = (function () {
     // --- briefing ----------------------------------------------------------------------------------------
 
     let briefPage = null;
-    /** Before a maze: { theme, area, campaign, scene, goalArt, arch, title, say, problem (Guided only: what is going on
-     *  here), goal (where you are going), mode (the Play Mode, in a line), going (an attempt is part way) }. */
+    /** Before a maze: { theme, area, scene, title, say, problem (Guided only: what is going on here), goal (where you
+     *  are going), mode (Guided or Explore, in a line), going (an attempt is part way) }. */
     function brief(page) {
         briefPage = page;
         const tid = page.theme;
         const sceneId = page.scene ? tid + '/scene-' + page.scene : null;
         el.brief.classList.toggle('nmm-story-scene', !!(sceneId && hasTex(sceneId)));
         el.briefBg.style.backgroundImage = sceneId && hasTex(sceneId) ? texUrl(sceneId) : texUrl(tid + '/key');
-        // The campaign's world map with this place ringed; else the destination's picture (never the maze itself).
-        el.briefMap.style.display = page.campaign ? '' : 'none';
-        const art = !page.campaign && !page.arch && hasArt(page.goalArt) ? 'assets/art/' + page.goalArt + '.' + ((NMM.ArtIndex && NMM.ArtIndex.ext) || 'png') : '';
-        el.briefGoalArt.style.display = art ? '' : 'none';
-        if (art) el.briefGoalArt.src = art;
+        // (the adventure's world map with this place ringed, never the maze itself)
         el.briefTitle.textContent = page.title;
         el.briefText.textContent = page.say + (page.problem ? ' ' + page.problem : '');
         el.briefGoal.textContent = page.goal || '';
@@ -849,7 +891,7 @@ NMM.UI = (function () {
         drawBrief();
     }
     function drawBrief() {
-        if (!briefPage || !briefPage.campaign || screen !== 'brief') return;
+        if (!briefPage || screen !== 'brief') return;
         const tid = briefPage.theme, c = NMM.Campaigns[tid], st = ER().status(tid), reached = st.reached;
         const done = areaId => c.levels.every((L, i) => L.area !== areaId || i < reached);
         const at = c.levels[st.at] && c.levels[st.at].area === briefPage.area ? st.at : null;
@@ -872,33 +914,6 @@ NMM.UI = (function () {
         return items;
     }
 
-    // --- result ----------------------------------------------------------------------------------------
-
-    /**
-     * Free Play and the Daily Maze, through the way out: the place you reached, who you helped, the treasure. Nothing
-     * is counted (there is no point system). A campaign maze has
-     * no result: it goes straight on. extra: { helped: ['the hungry pelican', ...], treasure: true, noMap: true (Explore,
-     * Peek Map never opened: a little congratulations, a line, never a badge) }.
-     */
-    function renderResult(lv, kind, extra) {
-        extra = extra || {};
-        resultKind = kind === 'daily' ? 'daily' : 'free';
-        el.resultTitle.textContent = 'You reached ' + lv.exitInfo.name + '!';
-        el.resultLines.innerHTML = '';
-        node('p', '', el.resultLines, 'You made it!');
-        if ((extra.helped || []).length) node('p', '', el.resultLines, 'You helped ' + listSaid(extra.helped) + '.');
-        if (extra.treasure) node('p', '', el.resultLines, 'You found the treasure chest!');
-        if (extra.noMap) node('p', '', el.resultLines, 'You found the way without the map!');
-        const labels = resultKind === 'daily' ? ['Same Maze Again', 'Free Play', 'Main Menu'] : ['New Maze', 'Same Maze Again', 'Main Menu'];
-        [el.rA, el.rB, el.rC].forEach((b, i) => setText(b, labels[i]));
-    }
-    function resultScannables() {
-        const ids = ['result:a', 'result:b', 'result:c'];
-        const acts = resultKind === 'daily' ? [() => G().sameAgain(), () => { G().leaveMaze(); show('themes', 'Free Play. Pick a world.'); }, () => G().toMenu()]
-            : [() => G().playAgain(false), () => G().sameAgain(), () => G().toMenu()];
-        return [el.rA, el.rB, el.rC].map((b, i) => ({ id: ids[i], el: b, speak: b.textContent, action: acts[i] }));
-    }
-
     // --- pause and items -------------------------------------------------------------------------------
 
     function renderPause() {
@@ -913,9 +928,8 @@ NMM.UI = (function () {
     function renderItems() {
         const list = G().items(), guided = S().follow();
         const carried = list.filter(x => x.status === 'bag').length;
-        const what = G().errand() && G().errand().free ? 'errand' : 'adventure';
         el.itemsSub.textContent = (carried ? 'You have ' + U.plural(carried, 'thing') + '.' : 'Your bag is empty.') +
-            (guided ? (list.length ? ' Everything on this ' + what + ', and where to get it:' : ' There is nothing to find in this maze.')
+            (guided ? (list.length ? ' Everything on this adventure, and where to get it:' : ' There is nothing to find in this maze.')
                 : !list.length ? ' Explore, and talk to people!' : '');
         el.itemsList.textContent = '';
         el.itemBtns = list.map(it => {
@@ -941,29 +955,131 @@ NMM.UI = (function () {
     // --- how to play ------------------------------------------------------------------------------------
 
     function autoOn() { try { return !!window.NarbeScanManager.getSettings().autoScan; } catch (e) { return false; } }
-    function helpLines() {
-        // (the game is simple: go around, explore, find things and use them to get through mazes)
-        const lines = [
-            'Go around, explore, find things, and use them to get through the mazes. There are no points and nothing is ever timed: take as long as you like.',
-            'Before each maze you hear where you are and where you are going. Choose *Start Exploring* to find the way yourself. In *Guided*, *Preview the Map* shows you the map first and tells you the way.',
-            'You walk by yourself. At every fork you stop and choose *Left*, *Straight* or *Right*, or *Turn Around* to go back the way you came. Take as long as you like: the view looks slowly down each way while you decide. Listen for each fork\'s sound: it plays from its side and gets louder as you come near.',
-            'A dead end has a funny character in it. Choose *Turn Around* and you walk back yourself. Some ways loop round and join up again.',
-            'Look out for things lying about down side ways: walk up to one to pick it up. Some characters give you things, some tell you things you need to know, and some want something: once they have told you, a bubble shows what. Stalls give you things as you walk past.',
-            'What you carry shows in your bag, at the top of the screen. *Items*, in *Pause*, shows what you have and what each thing is for.',
-            'Some ways out are shut, or someone stands in the way, until you bring what they need. A thing you find in one maze might be needed mazes later. If you left something behind, go back out the way you came in: you walk back into the maze before, and on again after.',
-            'To see where you are, choose *Pause*, then *Peek Map*. It never shows the things in the maze. In *Explore* the map shows where you have been, and fills in as you walk. In *Guided* it shows the whole maze, and *Show the Way* draws the way out from where you are.',
-            'At the way out, choose *Go On* to go on, or *Turn Around* to keep exploring.',
-            'If you stop part way, choose *Carry On* on the main menu to go back to where you were.',
-            '*Campaign*: three story adventures, ten mazes each, one after another. *Free Play*: a new maze every time. *Daily Maze*: the same maze for everyone today.',
-            '*Play Mode* on the main menu: *Explore*, where you find everything by yourself, or *Guided*, where you hear what to do and a glowing trail leads you to what you need, then the way out.'
+    /**
+     * How to Play, a slide at a time (the game is simple: go around, explore, find things and use them to get through
+     * mazes). *Words* are the game's own button names, shown bold; [Key] is a key on the keyboard. Each slide's
+     * picture is a demo in HOWTO.
+     */
+    function slides() {
+        return [
+            { name: 'Explore the Mazes', demo: 'tiles', lines: [
+                'Find things and use them to get through the mazes. There are no points and nothing is timed.',
+                'Choose *Play*, then an adventure. Each time you open an adventure, choose how to play: *Guided* has hints and a glowing trail, and *Explore* has none.',
+                'Every adventure is kept where you left it: choose *Carry On* to go back.'] },
+            { name: 'Choose Your Way', demo: 'fork', lines: [
+                'You walk by yourself and stop at every fork. Choose *Left*, *Straight* or *Right*, or *Turn Around* to go back.',
+                'While you choose, the view looks down each way. Listen for each fork\'s sound as you come near.',
+                'A dead end has a funny character in it.'] },
+            { name: 'Find Things', demo: 'room', lines: [
+                'Things lie about down side ways. When the walk turns to look into a room, choose *Take* to pick up what is there.',
+                'Some rooms you can walk into: choose *Go In*. Some characters give you things, and some tell you what you need.',
+                'What you carry shows in your bag, at the top.'] },
+            { name: 'The Way Out', demo: 'gate', lines: [
+                'Some ways out are shut, or someone is in the way, until you bring what they need.',
+                'A thing you find might be needed mazes later. Left something behind? Go back out the way you came in.',
+                'At the way out, choose *Go On*, or *Turn Around* to keep exploring.'] },
+            { name: 'Map and Switches', demo: 'map', lines: [
+                'Choose *Pause* while you walk. *Peek Map* shows where you are: in *Explore* it fills in as you walk, and in *Guided* it shows the whole maze. *Items* shows what you carry.',
+                autoOn() ? 'The highlight moves by itself. [Enter] chooses.' : 'Tap [Space] to move the highlight, and hold [Space] to go back. [Enter] chooses.'] }
         ];
-        lines.push(autoOn() ? 'The highlight moves by itself. *Enter* chooses.' : '*Tap Space* to move the highlight and *hold Space* to go back. *Enter* chooses.');
-        lines.push('While you walk to the next fork, you can choose *Pause*.');
-        return lines;
     }
-    function renderHelp() { el.helpBody.innerHTML = helpLines().map(l => '<p>' + l.replace(/\*([^*]+)\*/g, '<b>$1</b>') + '</p>').join(''); }
-    /** How to Play, read aloud with the scan held still, as a story page is (js/main.js readHolding). */
-    function readAloud() { G().readAloud(helpLines().map(l => l.replace(/\*/g, '')).join(' ')); }
+    /**
+     * The slides' pictures. A demo is a row of frames in one picture (assets/howto/<id>.webp, tools/howto-strips.py)
+     * shown a frame at a time, with pretend buttons over it highlighted in step, as the game's own are, and what you
+     * carry popping into a little bag. Each step: { f: frame, ms, bar, focus, looking, bag }. Calm motion: `still` alone.
+     */
+    const WALKING = [['pause', 'Pause', 'slate', null, true]];
+    const FORK = [['left', 'Left', 'blue', ARROWS.left], ['straight', 'Straight', 'blue', ARROWS.straight], ['right', 'Right', 'blue', ARROWS.right],
+        ['back', 'Turn Around', 'blue', ARROWS.back], ['pause', 'Pause', 'slate', null, true]];
+    const TAKE = [['take', 'Take Camera', 'green', null], ['pause', 'Pause', 'slate', null, true]];
+    const OUT = [['go', 'Go On', 'green', ARROWS.out], ['back', 'Turn Around', 'blue', ARROWS.back], ['pause', 'Pause', 'slate', null, true]];
+    const run = (a, b, ms, st) => { const o = []; for (let f = a; f <= b; f++) o.push(Object.assign({ f: f, ms: ms }, st)); return o; };
+    const HOWTO = {
+        // choosing an adventure: the highlight going round the three
+        tiles: { steps: THEMES.map(tid => ({ ms: 1400, focus: tid })), still: {} },
+        // the first fork of the space station: each way highlighted in turn, and the view looking down it
+        fork: { frames: 21, steps: [].concat(run(0, 6, 240, { bar: FORK, focus: 'left', looking: true }), run(7, 13, 240, { bar: FORK, focus: 'straight', looking: true }),
+            run(14, 20, 240, { bar: FORK, focus: 'right', looking: true })), still: { f: 10, bar: FORK, focus: 'straight', looking: true } },
+        // walking up to a room, turning to look in at the camera, Take, and it is in the bag
+        room: { frames: 14, steps: run(0, 11, 210, { bar: WALKING }).concat([{ f: 12, ms: 900, bar: TAKE }, { f: 12, ms: 1500, bar: TAKE, focus: 'take' },
+            { f: 13, ms: 2400, bar: WALKING, bag: 'space/item-camera', pop: true }]), still: { f: 12, bar: TAKE, focus: 'take' } },
+        // the stable key from the bag turns in the gate's lock, the gates swing open, and Go On
+        gate: { frames: 16, steps: run(0, 2, 280, { bar: WALKING, bag: 'castle/item-stablekey' }).concat(run(3, 12, 260, { bar: WALKING }),
+            [{ f: 13, ms: 500, bar: OUT }, { f: 14, ms: 400, bar: OUT, focus: 'go' }, { f: 15, ms: 2000, bar: OUT, focus: 'go' }]), still: { f: 15, bar: OUT, focus: 'go' } },
+        // Explore's map filling in, a cell at a time, as you walk to the way out
+        map: { frames: 28, steps: run(0, 26, 170, {}).concat([{ f: 27, ms: 2200 }]), still: { f: 27 } }
+    };
+    let slideAt = 0, demoTimer = 0, demoToken = 0;
+    const bold = l => l.replace(/\*([^*]+)\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]/g, '<kbd class="nmm-key">$1</kbd>');
+    const plain = l => l.replace(/\*/g, '').replace(/\[([^\]]+)\]/g, '$1');
+    /** Open How to Play at its first slide (from the main menu or Pause), and read it. */
+    function openHelp(from) { helpFrom = from; slideAt = 0; show('help'); readSlide(); }
+    function goSlide(n) {
+        NMM.Voice.cancel();
+        slideAt = Math.max(0, Math.min(slides().length - 1, n));
+        renderHelp();
+        fit();                              // (a slide's words, and Previous, change its height)
+        NMM.Input.refresh(true);
+        readSlide();
+    }
+    /** The slide, read aloud with the scan held still, as a story page is (js/main.js readHolding). */
+    function readSlide() { const s = slides()[slideAt]; G().readAloud(s.name + '. ' + s.lines.map(plain).join(' ')); }
+    /** Show the slide (keepDemo: only its words changed, as when Auto Scan is turned on or off). */
+    function renderHelp(keepDemo) {
+        const all = slides(), s = all[slideAt], last = slideAt === all.length - 1;
+        el.helpName.textContent = s.name;
+        el.helpBody.innerHTML = s.lines.map(l => '<p>' + bold(l) + '</p>').join('');
+        el.helpDots.forEach((d, i) => d.classList.toggle('on', i === slideAt));
+        el.helpStep.textContent = (slideAt + 1) + ' of ' + all.length;
+        el.helpNext.hidden = last;
+        el.helpDone.hidden = !last;
+        el.helpPrev.hidden = slideAt === 0;
+        el.helpBack.hidden = last;          // (Done goes back from the last slide)
+        if (!keepDemo) playDemo(s.demo);
+    }
+    function playDemo(id) {
+        clearTimeout(demoTimer);
+        const token = ++demoToken, D = HOWTO[id];
+        el.helpPic.classList.toggle('nmm-howto-tiles-on', id === 'tiles');
+        el.helpPic.style.backgroundImage = D.frames ? 'url("assets/howto/' + id + '.webp")' : 'none';
+        el.helpPic.style.backgroundSize = D.frames ? (D.frames * 100) + '% 100%' : '';
+        demoShow({}, D);
+        if (S().calm()) { demoShow(D.still, D); return; }
+        let i = 0;
+        (function tick() {
+            if (token !== demoToken || screen !== 'help') return;
+            const st = D.steps[i];
+            i = (i + 1) % D.steps.length;
+            demoShow(st, D);
+            demoTimer = setTimeout(tick, st.ms);
+        })();
+    }
+    function demoShow(st, D) {
+        if (D.frames && st.f != null) el.helpPic.style.backgroundPosition = (st.f / (D.frames - 1) * 100) + '% 0';
+        const bar = st.bar || [], key = bar.map(b => b[1]).join('|');
+        if (el.helpBar.dataset.key !== key) {
+            el.helpBar.dataset.key = key;
+            el.helpBar.textContent = '';
+            for (const [id, label, color, path, small] of bar) {
+                const b = button('nmm-choice' + (small ? ' nmm-choice-small' : ''), el.helpBar, label, color);
+                b.tabIndex = -1;
+                b.dataset.demo = id;
+                if (path) icon(b, path);
+            }
+        }
+        for (const b of el.helpBar.children) {
+            b.classList.toggle('nmm-demo-focus', b.dataset.demo === st.focus);
+            b.classList.toggle('nmm-viewing', b.dataset.demo === st.focus && !!st.looking);
+        }
+        el.helpTiles.forEach(t => t.classList.toggle('nmm-demo-focus', t.dataset.theme === st.focus));
+        const art = st.bag && hasArt(st.bag) ? st.bag : '';
+        if ((el.helpBag.dataset.art || '') !== art) {
+            el.helpBag.dataset.art = art;
+            el.helpBag.textContent = '';
+            if (art) { const i = node('img', 'nmm-bag-pic' + (st.pop ? ' nmm-howto-pop' : ''), el.helpBag); i.alt = ''; i.src = artUrl(art); }
+            el.helpBag.classList.toggle('show', !!art);
+        }
+    }
     function skipHint(on) { if (el.skip) el.skip.classList.toggle('show', !!on); }
 
     // --- settings --------------------------------------------------------------------------------------
@@ -1091,28 +1207,16 @@ NMM.UI = (function () {
 
     function scannables() {
         switch (screen) {
-            case 'menu': return (el.mCarry.hidden ? [] : [{ id: 'menu:carry', el: el.mCarry, speak: () => 'Carry On, ' + carryName(G().savedWalk()), action: () => G().carryOn() }]).concat([
-                { id: 'menu:campaign', el: el.mCampaign, speak: 'Campaign', action: () => show('adventures', 'Campaign. Choose an adventure.') },
-                { id: 'menu:free', el: el.mFree, speak: 'Free Play', action: () => show('themes', 'Free Play. Pick a world.') },
-                { id: 'menu:daily', el: el.mDaily, speak: 'Daily Maze', action: () => pickFor('daily') },
-                { id: 'menu:mode', el: el.mMode, speak: () => 'Play Mode, ' + S().mode().name,
-                    action: () => { S().cycleMode(); renderMenu(); NMM.Input.announce('Play mode, ' + S().mode().name + '. ' + S().mode().says); } },
-                { id: 'menu:help', el: el.mHelp, speak: 'How to Play', action: () => { helpFrom = 'menu'; show('help', 'How to Play. Choose How to Play to hear it.'); } },
+            case 'menu': return [
+                { id: 'menu:play', el: el.mPlay, speak: 'Play', action: () => show('adventures', 'Choose an adventure.') },
+                { id: 'menu:help', el: el.mHelp, speak: 'How to Play', action: () => openHelp('menu') },
                 { id: 'menu:settings', el: el.mSettings, speak: 'Settings', action: () => { settingsFrom = 'menu'; show('settings', 'Settings.'); } },
                 { id: 'menu:exit', el: el.mExit, speak: 'Exit Game', action: () => G().exit() }
-            ]);
-            case 'adventures': return el.adventuresTiles.map(b => ({ id: 'adv:' + b.dataset.theme, el: b, speak: () => tileSpeak('adventures', b.dataset.theme), action: () => G().openAdventure(b.dataset.theme) }))
+            ];
+            case 'adventures': return el.adventuresTiles.map(b => ({ id: 'adv:' + b.dataset.theme, el: b, speak: () => tileSpeak(b.dataset.theme), action: () => chooseMode(b.dataset.theme) }))
                 .concat([{ id: 'adv:back', el: el.adventuresBack, speak: 'Back', action: () => show('menu', 'Main menu.') }]);
-            case 'themes': return el.themesTiles.map(b => ({ id: 'theme:' + b.dataset.theme, el: b, speak: () => tileSpeak('themes', b.dataset.theme), action: () => { S().set('theme', b.dataset.theme); pickFor('free', b.dataset.theme); } }))
-                .concat([{ id: 'theme:back', el: el.themesBack, speak: 'Back', action: () => show('menu', 'Main menu.') }]);
+            case 'mode': return modeScannables();
             case 'journey': return journeyScannables();
-            case 'pick': return [
-                ['easy', el.pEasy], ['medium', el.pMedium], ['hard', el.pHard]
-            ].map(([id, b]) => ({
-                id: 'pick:' + id, el: b,
-                speak: () => { const d = S().difficulty(id); return d.name + '. ' + d.says + (doneToday(id) ? ' You did this one today.' : ''); },
-                action: () => { S().set('difficulty', id); G().start(pickKind, id, null, freeTheme); }
-            })).concat([{ id: 'pick:back', el: el.pBack, speak: 'Back', action: () => (pickKind === 'daily' ? show('menu', 'Main menu.') : show('themes', 'Free Play. Pick a world.')) }]);
             case 'story': return [
                 { id: 'story:continue', el: el.sContinue, speak: 'Continue', action: () => { NMM.Voice.cancel(); const f = storyNext; storyNext = null; if (f) f(); } },
                 { id: 'story:hear', el: el.sHear, speak: 'Hear It Again', action: () => G().readStory(el.storyText.textContent) }
@@ -1132,17 +1236,16 @@ NMM.UI = (function () {
             ] : []).concat([
                 { id: 'peek:zoom', el: el.kZoom, speak: () => (G().peekState().close ? 'Whole Map' : 'Close Up'), action: () => { const line = G().toggleZoom(); peekText(el.peekCaption.textContent); NMM.Input.refresh(false); NMM.Input.announce(line); } }
             ]);
-            case 'result': return resultScannables();
             case 'pause': return [
                 { id: 'pause:continue', el: el.zContinue, speak: 'Continue', action: () => G().resume() },
                 { id: 'pause:peek', el: el.zPeek, speak: 'Peek Map', action: () => G().peek() }
             ].concat(el.zItems.hidden ? [] : [
                 { id: 'pause:items', el: el.zItems, speak: 'Items. What you have, and what each thing is for', action: () => show('items', 'Items.') }
             ]).concat([
-                { id: 'pause:restart', el: el.zRestart, speak: () => (G().run() && G().run().campaign ? 'Restart Maze, from the way you came in' : 'Restart Maze, from the start'),
+                { id: 'pause:restart', el: el.zRestart, speak: 'Restart Maze, from the way you came in',
                     action: () => confirm({ title: 'Restart this maze?', text: G().restartSays(), keep: 'Keep Playing', go: 'Restart Maze', onKeep: () => show('pause', 'Paused.'), onGo: () => G().restart() }) },
                 { id: 'pause:settings', el: el.zSettings, speak: 'Settings', action: () => { settingsFrom = 'pause'; show('settings', 'Settings.'); } },
-                { id: 'pause:help', el: el.zHelp, speak: 'How to Play', action: () => { helpFrom = 'pause'; show('help', 'How to Play. Choose How to Play to hear it.'); } },
+                { id: 'pause:help', el: el.zHelp, speak: 'How to Play', action: () => openHelp('pause') },
                 {
                     id: 'pause:need', el: el.zNeed, quiet: true, speak: 'I need help. Choose this to call a helper.',
                     action: function () {
@@ -1157,10 +1260,17 @@ NMM.UI = (function () {
             ]);
             case 'items': return itemsScannables();
             case 'settings': return settingsScannables();
-            case 'help': return [
-                { id: 'help:read', el: el.helpTitle, speak: 'How to Play', action: readAloud },
-                { id: 'help:back', el: el.helpBack, speak: 'Back', action: () => { NMM.Voice.cancel(); show(helpFrom, helpFrom === 'pause' ? 'Paused.' : 'Main menu.'); } }
-            ];
+            case 'help': {
+                // (Next first: after a slide is read, the scan starts again from the top, one press from the next slide)
+                const back = () => { NMM.Voice.cancel(); show(helpFrom, helpFrom === 'pause' ? 'Paused.' : 'Main menu.'); };
+                return [
+                    { id: 'help:next', el: el.helpNext, speak: 'Next', action: () => goSlide(slideAt + 1) },
+                    { id: 'help:done', el: el.helpDone, speak: 'Done', action: back },
+                    { id: 'help:prev', el: el.helpPrev, speak: 'Previous', action: () => goSlide(slideAt - 1) },
+                    { id: 'help:read', el: el.helpRead, speak: 'Hear It Again', action: readSlide },
+                    { id: 'help:back', el: el.helpBack, speak: 'Back', action: back }
+                ].filter(it => !it.el.hidden);
+            }
             case 'confirm': return confirmScannables();
             case 'error': return [{ id: 'error:exit', el: el.errorExit, speak: 'Exit Game', action: () => G().exit() }];
             default: return [];
@@ -1181,11 +1291,12 @@ NMM.UI = (function () {
 
     return {
         build: build, show: show, current: current, inPlay: inPlay, scannables: scannables, scanContext: scanContext,
-        refreshHUD: refreshHUD, caption: caption, looking: looking, junction: junction, deadEnd: deadEnd, wayOut: wayOut, wayIn: wayIn, walking: walking,
+        refreshHUD: refreshHUD, caption: caption, looking: looking, junction: junction, deadEnd: deadEnd, wayOut: wayOut, wayIn: wayIn, walking: walking, find: find,
+        doorway: doorway, room: room, wallLabel: wallLabel,
         bag: bag, itemFly: itemFly, passage: passage, skipHint: skipHint,
         studyText: studyText, drawStudy: drawStudy, drawPeek: drawPeek, peekText: peekText,
-        renderResult: renderResult, showError: showError, applyLook: applyLook, story: story, openJourney: openJourney, drawJourney: drawJourney,
-        dailyTheme: dailyTheme, pickFor: pickFor, brief: brief, drawBrief: drawBrief,
+        showError: showError, applyLook: applyLook, story: story, chooseMode: chooseMode, openJourney: openJourney, drawJourney: drawJourney,
+        brief: brief, drawBrief: drawBrief,
         stage: () => el.stage, studyMap: () => el.studyMap, peekMap: () => el.peekMap
     };
 })();
