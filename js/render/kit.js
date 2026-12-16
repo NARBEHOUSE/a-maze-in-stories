@@ -1284,8 +1284,10 @@ NMM.Kit = (function () {
                     }
                     if (top && j === nv && ragged) y += (noise(px * 1.7 + 11, pz * 1.7) - 0.4) * ragged;
                     const u = (alongX ? x : z) / tu, vv = (y - y0) / tv;
-                    const ao = (0.42 + 0.58 * sstep(0, 1.0, y - y0)) * (ceil ? 0.7 + 0.3 * sstep(0, 0.7, y0 + H - y) : 1);
-                    const color = litOr(x, y, z, Nx, Ny, Nz, ck, ao);
+                    const quay = m === quayM;
+                    const ao = quay ? 0.22 + 0.56 * sstep(seaY, y0 + 0.36, y)
+                        : (0.42 + 0.58 * sstep(0, 1.0, y - y0)) * (ceil ? 0.7 + 0.3 * sstep(0, 0.7, y0 + H - y) : 1);
+                    const color = litOr(x, y, z, quay ? -Nx : Nx, Ny, quay ? -Nz : Nz, ck, ao);
                     row.push(m.b.vert(x, y, z, u, vv, air ? patina(color, x, y, z, ck, 0, Math.min(y - y0, (ceil ? H + y0 - y : 1))) : color));
                 }
                 rows.push(row);
@@ -1310,7 +1312,8 @@ NMM.Kit = (function () {
         const seen = !!GR || (overlooks.size && OV.kind === 'rail') || exitStyle === 'open' || startOpen;
         // (the harbour's quay walls are quay stone, its sheds' walls the place's own; in high contrast black like every
         // wall: in white they filled the lower half of the view along every quay)
-        const quayM = HB && HB.quay ? mat(HB.quay, contrast ? PLAIN.wall : PLAIN.trim) : null;
+        const quayM = HB && HB.quay ? mat(HB.quay, contrast ? PLAIN.wall : PLAIN.trim, 'quay') : null;
+        if (quayM) quayM.m.side = THREE.DoubleSide;
         if (seen) { wallM.m.side = THREE.DoubleSide; if (dadoM) dadoM.m.side = THREE.DoubleSide; }
         // Where the walls stand at a harbour's edge, seen from outside they go on down into the water (a wall standing
         // on nothing above the water looked like it floated).
@@ -1380,6 +1383,7 @@ NMM.Kit = (function () {
                 [[x0, ya, z0], [x0, ya, z1], [x0, yb, z1], [x0, yb, z0], [-1, 0, 0], 'z'],
                 [[x0, yb, z1], [x1, yb, z1], [x1, yb, z0], [x0, yb, z0], [0, 1, 0], 'top']
             ];
+            if (opts.noTop) quads.pop();
             if (opts.bottom) quads.push([[x0, ya, z0], [x1, ya, z0], [x1, ya, z1], [x0, ya, z1], [0, -1, 0], 'top']);
             // opts.back [nx, nz]: the side lying flat against a wall, left out (never seen, and it fought with the wall
             // where a low wall is seen from behind)
@@ -1526,7 +1530,8 @@ NMM.Kit = (function () {
         // (built once the sheds' walls are known as well, below: a shed's kerb and a path's meet at their corners
         // without both filling the corner, where they fought over which was drawn)
         const kerbs = [];               // [face, foot, cell, a shed's]
-        if (kit.trim && !rough) for (const [k, sh] of shapes) if (!walkinAt.has(k)) for (const f of sh.faces) kerbs.push([f, y0 - 0.02, k, false]);
+        const hasWallTrim = k => !walkinAt.has(k) && !(HB && cells.get(k).berth);
+        if (kit.trim && !rough) for (const [k, sh] of shapes) if (hasWallTrim(k)) for (const f of sh.faces) kerbs.push([f, y0 - 0.02, k, false]);
         // Panelling: a rail along its top.
         if (dado && dado.rail) {
             const rm = mat(dado.rail, PLAIN.trim);
@@ -1536,7 +1541,7 @@ NMM.Kit = (function () {
         if (kit.ribs) {
             const rm = mat(kit.ribs.mat, PLAIN.trim), e = kit.ribs.every, w = kit.ribs.w / 2, rd = kit.ribs.d;
             for (const [k, sh] of shapes) {
-                if (walkinAt.has(k)) continue;
+                if (!hasWallTrim(k)) continue;
                 for (const f of sh.faces) {
                     if (overlookOf(k, f) || faceKind.has(f)) continue;      // (not on panelling: kit.wall.ends / mix)
                     const [ax, az, bx, bz] = f, len = Math.hypot(bx - ax, bz - az);
@@ -1837,10 +1842,10 @@ NMM.Kit = (function () {
                             const upright = (m, radius, y1, y2, seg = 7) => cyl(m, px, pz, radius, y1, y2, seg, 1, ck, m);
                             const angle = (facesAtPt.get(pk) || []).some(f => !railFaces.has(f));
                             if (angle && GR && L > 0.18 && !hedge && !rough) {
-                                upright(style === 'bollard' ? wood : style === 'guard' ? slate : stone, r, y0 - 0.01, y0 + H + 0.02, 6);
+                                upright(style === 'bollard' ? wood : style === 'guard' ? slate : stone, r, HB ? wallFoot : y0 - 0.01, y0 + H + 0.02, 6);
                             } else if (style === 'bollard' || style === 'bamboo') {
                                 const bamboo = style === 'bamboo', w = r * (bamboo ? 0.77 : 1);
-                                upright(bamboo ? cane : wood, w, bottom, top + 0.128);
+                                upright(bamboo ? cane : wood, w, HB && !bamboo ? wallFoot : bottom, top + 0.128);
                                 upright(bamboo ? timber : iron, w * 1.14, top + 0.07, top + 0.118);
                                 if (medium) upright(bamboo ? timber : rope, w * 1.11, top - 0.072, top + 0.044);
                                 if (rich) {
@@ -3822,6 +3827,7 @@ NMM.Kit = (function () {
             B.tree = { T: T, y: y, A: B.at(lmOff + 0.3, lmOff - 0.3), C: B.at(lmOff - 0.32, lmOff + 0.32) };
             taken.push([T[0], T[1], 0.45]);
         };
+        const coopHalf = 0.25;
         const LM_PLACE = {
             // --- what pictures stand on or hang from (stands) ---
             /** A post in the corner, its arm out over the spot, the thing hung from the arm's end. */
@@ -3840,13 +3846,13 @@ NMM.Kit = (function () {
             },
             /** Hens about their hen house in the corner (on the floor, its straw under them). */
             coop: B => {
-                // (its back clear of a deep kerb along the walls: standing in it, its sides and the kerb's were one, in stripes)
-                const cm = Math.min(lmPocket - 0.33, 2 - kit.square - (kit.trim ? kit.trim.d || 0 : 0) - 0.33);
-                const S = B.at(lmOff - 0.06, lmOff - 0.06), c = B.at(cm, cm);
-                standOn(B, S[0], S[1], y0, fitLm(B.id, 0.6, 1.0), 0.45, 0);
+                const cm = Math.min(lmPocket, 2 - kit.square - (kit.trim ? kit.trim.d || 0 : 0)) - coopHalf - 0.03;
+                const off = cm - coopHalf - 0.25, S = B.at(off, off), c = B.at(cm, cm);
+                const width = 2 * (Math.SQRT2 * (cm - off - coopHalf - 0.01) - 0.04);
+                standOn(B, S[0], S[1], y0 + 0.016, fitLm(B.id, 0.6, width), 0.45, 0);
                 B.sp.shadow = y0;
                 B.coop = c;
-                taken.push([c[0], c[1], 0.5]);
+                taken.push([c[0], c[1], 0.5], [S[0], S[1], 0.36]);
             },
             /** A bird perched on a tree's low limb (`grip`: how far up its picture its feet are). */
             branch: B => {
@@ -4201,12 +4207,12 @@ NMM.Kit = (function () {
             const jm = mat(B.jetty || (kit.plaza || kit.floor).mat, PLAIN.floor);
             slab(rect, y0, 1, jm, B.jettyTile || 2, null, [], [1, 1], false, []);
             if (gy < y0 - 0.1) {
-                box(mat(B.side || kit.stone || null, PLAIN.trim), rect[0], gy, rect[1], rect[2], y0 - 0.005, rect[3], 1, null);
+                const bm = mat(B.side || kit.stone || null, PLAIN.trim), foot = Math.min(gy, wallFoot);
+                box(bm, rect[0], foot, rect[1], rect[2], y0, rect[3], 1, null, { noTop: true });
                 // mooring posts along the jetty
-                const bm = mat(B.side || kit.stone || null, PLAIN.trim);
                 for (let t = 1.2; t < len - 0.3; t += 2.4) for (const sgn of [-1, 1]) {
                     const bx2 = fx + DX[d] * t + px * sgn * (jw - 0.12), bz2 = fz + DY[d] * t + pz * sgn * (jw - 0.12);
-                    cyl(bm, bx2, bz2, 0.13, gy, y0 + 0.75, 10, 1, null, bm);
+                    cyl(bm, bx2, bz2, 0.13, foot, y0 + 0.75, 10, 1, null, bm);
                 }
             }
             if (B.ground && outsideDrawn !== B.ground) {
@@ -6744,7 +6750,7 @@ NMM.Kit = (function () {
              * box's corner up through it).
              */
             coop: B => {
-                const [cx, cz] = B.coop, ck = B.ck, wd = woodM(), hd = B.hd, sd = B.sd, hw = 0.3, ht = 0.6;
+                const [cx, cz] = B.coop, ck = B.ck, wd = woodM(), hd = B.hd, sd = B.sd, hw = coopHalf, ht = 0.6;
                 const C = (a, b) => [cx + DX[hd] * a + DX[sd] * b, cz + DY[hd] * a + DY[sd] * b];
                 const W3 = (a, b, y) => { const p = C(a, b); return [p[0], y, p[1]]; };
                 const V = (a, b, y) => [DX[hd] * a + DX[sd] * b, y, DY[hd] * a + DY[sd] * b];
@@ -6769,10 +6775,8 @@ NMM.Kit = (function () {
                 piece(dk, [[d0[0], y0 + 0.2, d0[1]], [d1[0], y0 + 0.2, d1[1]], [d1[0], y0 + 0.46, d1[1]], [d0[0], y0 + 0.46, d0[1]]], ck, 0, null, null);
                 const r0 = C(-hw - 0.42, -0.08), r1 = C(-hw - 0.42, 0.08), r2 = C(-hw, 0.08), r3 = C(-hw, -0.08);
                 piece(wd, [[r0[0], y0 + 0.01, r0[1]], [r1[0], y0 + 0.01, r1[1]], [r2[0], y0 + 0.19, r2[1]], [r3[0], y0 + 0.19, r3[1]]], ck, 1, 'x', null);
-                // straw scattered where the hens stand
-                const [sx, , sz] = B.hold;
-                disc(plainM(contrast ? '#2a2a2a' : '#c8a85a'), sx, sz, y0 + 0.006, 0.42, ck, 1, 14);
-                return [[cx, cz, 0.42]];
+                if (contrast) disc(plainM('#2a2a2a'), B.hold[0], B.hold[2], y0 + 0.006, 0.34, ck, 1, 14);
+                return [[cx, cz, Math.SQRT2 * (hw + 0.01)], [...C(-hw - 0.105, 0), 0.135], [...C(-hw - 0.315, 0), 0.135]];
             },
             /** A tree with a low limb to perch on. */
             branch: B => treeFor(B),
@@ -7603,6 +7607,16 @@ NMM.Kit = (function () {
                 } else if (kind === 'pillar') {
                     band(0.282, 0.292, 0.245, 0.313, accent);
                     band(0.292, 0.27, 0.313, 0.341, '#584a3e');
+                }
+            }
+            for (const m of lmBuilds) if (m.kind === 'coop') {
+                const { face } = brush(m.ck, m.hold[0], m.hold[2]), rr = seeded(cellSeed(m.j) ^ 0x5a77);
+                for (let i = 0; i < 75 * amount; i++) {
+                    const a = rr() * tau, r = rr() ** 0.65 * 0.31, x = r * Math.cos(a), z = r * Math.sin(a);
+                    const d = rr() * tau, dx = Math.cos(d), dz = Math.sin(d), l = 0.032 + rr() * 0.073;
+                    const h = 0.009 + rr() * 0.012;
+                    face(i % 3 ? '#eac371' : '#aa722e', [[x - dx * l, z - dz * l, h], [x + dz * 0.012, z - dx * 0.012, h + 0.005, 1.3],
+                        [x + dx * l, z + dz * l, h - 0.003], [x - dz * 0.012, z + dx * 0.012, h, 0.65]]);
                 }
             }
             const eligible = c => c && !c.beyond && (c.kind === 'path' || c.square && c.kind !== 'niche');
