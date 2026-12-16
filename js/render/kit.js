@@ -88,9 +88,9 @@ NMM.Kit = (function () {
         const g = new THREE.BufferGeometry();
         g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
         g.setAttribute('uv', new THREE.Float32BufferAttribute(this.u, 2));
-        g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+        g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, this.rgba ? 4 : 3));
         g.setIndex(this.i);
-        g.computeVertexNormals();
+        if (!mat.isMeshBasicMaterial || mat.envMap) g.computeVertexNormals();
         g.computeBoundingSphere();
         return new THREE.Mesh(g, mat);
     };
@@ -830,6 +830,7 @@ NMM.Kit = (function () {
         const lampCol = tintBy(hex(L.lamp || '#ffc070').map(v => v * (L.lampK || 2)), GRADE && GRADE.lamp);
         const R = L.range || 7;
         const lamps = [];               // { x, y, z, cells: Set of cell keys it lights }
+        const localLamps = new Map(), noLamps = [];
         // (torches and lanterns of a built way in or out, beyond the maze's cells: they light what is built there, by the
         // cell key it is built with; not the maze's own lamps)
         const endLights = [];
@@ -862,8 +863,7 @@ NMM.Kit = (function () {
                 const k = Math.max(0, nx * sunDir[0] + ny * sunDir[1] + nz * sunDir[2]) * (ny > 0.5 ? 0.55 : 1);
                 r += sunCol[0] * k; g += sunCol[1] * k; b += sunCol[2] * k;
             }
-            for (const l of lamps) {
-                if (ck && !l.cells.has(ck)) continue;
+            for (const l of ck ? localLamps.get(ck) || noLamps : lamps) {
                 const vx = l.x - x, vy = l.y - y, vz = l.z - z, d = Math.hypot(vx, vy, vz);
                 if (d >= R) continue;
                 const ndl = nx === 0 && ny === 0 && nz === 0 ? 0.7 : Math.max(0, (nx * vx + ny * vy + nz * vz) / (d || 1)) * 0.85 + 0.15;
@@ -914,7 +914,7 @@ NMM.Kit = (function () {
             if (mats[k]) return mats[k];
             const t = contrast || !id ? null : api.tex(id);
             const m = new THREE.MeshBasicMaterial(t ? { map: t, vertexColors: true } : { color: contrast ? hcColor(color || '#777777') : color || '#777777', vertexColors: !contrast });
-            return (mats[k] = { m: m, b: new VBatch() });
+            return (mats[k] = { m: m, b: new VBatch(), group });
         }
         /** Things that give light themselves (flames, lamp glass, crystals): unlit, one colour (white in high contrast). */
         const glows = {};
@@ -1061,6 +1061,79 @@ NMM.Kit = (function () {
             R.lamp = Object.assign(l, { kind: 'room', cell: R.k, room: true, cells: reachOf(R.cell.x, R.cell.y) });
             lamps.push(R.lamp);
         }
+        for (const l of lamps) for (const ck of l.cells) {
+            if (!localLamps.has(ck)) localLamps.set(ck, []);
+            localLamps.get(ck).push(l);
+        }
+
+        const air = !contrast && kit.atmosphere, richness = api.density == null ? 1 : api.density;
+        const placeOrigin = lv.campaign && lv.origin || { x: 0, y: 0 }, fieldSeed = placeHash(lv);
+        const fieldX = CELL * placeOrigin.x + (fieldSeed & 1023), fieldZ = CELL * placeOrigin.y + ((fieldSeed >>> 10) & 1023);
+        const skylight = air && hex(air.fill || '#a5cfff'), pool = air && hex(air.pool || '#fff1c0');
+        const wash = new Map(), casters = new Map();
+        if (air) for (const [ck, sh] of shapes) {
+            const cell = cells.get(ck);
+            for (const f of sh.faces) {
+                const ov = overlookOf(ck, f);
+                if (ov && OV.kind === 'window') wash.set(ck, f);
+                if (!look.outdoor || !sunDir || ov || cell.scene === 'room') continue;
+                const [x, z, X, Z, nx, nz] = f, cross = -(sunDir[0] * nx + sunDir[2] * nz);
+                if (cross < .08 || sunDir[1] < .1) continue;
+                const depth = H * cross / sunDir[1], a = nx ? z : x, b = nx ? Z : X;
+                const cast = { x, z, nx, nz, depth, lo: Math.min(a, b), hi: Math.max(a, b), slope: (nx ? sunDir[2] : sunDir[0]) / cross };
+                const ex = -sunDir[0] * H / sunDir[1], ez = -sunDir[2] * H / sunDir[1];
+                for (let j = Math.floor((Math.min(z, Z) + Math.min(0, ez) - .35) / CELL); j <= (Math.max(z, Z) + Math.max(0, ez) + .35) / CELL; j++)
+                    for (let i = Math.floor((Math.min(x, X) + Math.min(0, ex) - .35) / CELL); i <= (Math.max(x, X) + Math.max(0, ex) + .35) / CELL; i++) {
+                        const q = key(i, j);
+                        if (!cells.has(q)) continue;
+                        if (!casters.has(q)) casters.set(q, []);
+                        casters.get(q).push(cast);
+                    }
+            }
+        }
+        function patina(c, x, y, z, ck, ny, edge) {
+            if (!air || walkinAt.has(ck) || cells.get(ck)?.scene === 'room') return c;
+            const u = x + fieldX, v = z + fieldZ, s = air.scale || .52;
+            const broad = noise(u * .27 + y * .16, v * .27 - y * .24);
+            const mottling = noise(u * 1.53 + y * .41, v * 1.53 - y * 1.36);
+            const lobe = noise(u * s + y * .32, v * s - y * .29);
+            const shafts = sstep(.45, .8, lobe * .72 + mottling * .28);
+            const roof = ny < -.7, flat = ny > .8;
+            let shade = 0;
+            if (flat && casters.has(ck)) {
+                for (const a of casters.get(ck)) {
+                    const d = (x - a.x) * a.nx + (z - a.z) * a.nz;
+                    if (d < -.02 || d > a.depth + .48) continue;
+                    const p = (a.nx ? z : x) + d * a.slope;
+                    const blur = .24 + .07 * d;
+                    const k = Math.min(a.depth - d + (hedge ? .58 : .12) * (mottling - .5), p - a.lo, a.hi - p);
+                    shade = Math.max(shade, sstep(-blur, blur, k));
+                }
+            }
+            const win = wash.get(ck);
+            let beam = 0;
+            if (win) {
+                const [a, b, A, B, nx, nz] = win, inset = (x - a) * nx + (z - b) * nz;
+                const across = (x - (A + a) * .5) * nz - (z - (B + b) * .5) * nx + inset * .3;
+                const panes = OV.bars ? .68 : .48 + .52 * sstep(.02, .31, Math.abs(across));
+                beam = (1 - sstep(.8, 1.87, Math.abs(across))) * panes * (1 - sstep(1.6, 3.3, inset)) * (roof ? .18 : 1);
+            }
+            const edgeStain = (1 - sstep(0, .78, edge)) * (.32 + .68 * mottling);
+            const k = (.67 + .49 * broad + .24 * (mottling - .5)) * (1 - edgeStain * .52) * (roof ? .82 : 1);
+            const tint = (air.strength || .3) * shafts * (.52 + .68 * broad) * (roof ? .38 : 1);
+            const spill = (air.shade || .42) * shade;
+            for (let i = 0; i < 3; i++) {
+                const fill = skylight[i] * (look.outdoor ? .02 + .065 * shade + (air.bounce || 0) * (.54 + shafts) : .056 + .095 * (1 - broad));
+                const keyLight = pool[i] * tint * (1 - .8 * shade) * (look.outdoor ? .92 : .52);
+                c[i] = Math.min(1.65, k * (c[i] * (1 - spill) + keyLight + fill + skylight[i] * beam * .72));
+            }
+            if (air.minerals && !flat) {
+                const facet = .5 + .5 * Math.cos(y * 5.5 + broad * 8.2 + (u - v) * .64 + mottling * 1.6);
+                const glint = sstep(.59, .95, facet) * (.16 + .85 * shafts);
+                for (let i = 0; i < 3; i++) c[i] = c[i] * (.69 + facet * .5) + pool[i] * glint * .53;
+            }
+            return c;
+        }
 
         // --- floors (and the ceiling indoors) ------------------------------------------------------------------
         const ceil = kit.ceiling || null, ceilRough = ceil && ceil.rough || 0;
@@ -1074,7 +1147,7 @@ NMM.Kit = (function () {
             return v.filter((a, i) => i === 0 || a - v[i - 1] > 0.02 || i === v.length - 1).filter((a, i, w) => i === w.length - 1 || w[i + 1] - a > 0.02);
         }
         function slab(rect, y, normalY, m, tile, ck, faces, aoNear, bumpy, rects) {
-            const [x0, z0, x1, z1] = rect, step = bumpy ? 0.5 : 0.8;
+            const [x0, z0, x1, z1] = rect, step = bumpy ? 0.5 : air && normalY > 0 && richness > .8 ? .65 : .8;
             const xs = cuts(x0, x1, step, rects.flatMap(r => [r[0], r[2]])), zs = cuts(z0, z1, step, rects.flatMap(r => [r[1], r[3]]));
             const nx = xs.length - 1, nz = zs.length - 1;
             const base = [];
@@ -1090,7 +1163,8 @@ NMM.Kit = (function () {
                     const l = Math.hypot(gx, 1, gz);
                     Nx = -gx / l; Ny = -1 / l; Nz = -gz / l;
                 }
-                base.push(m.b.vert(x, yy, z, x / tile, (normalY > 0 ? -z : z) / tile, litOr(x, yy, z, Nx, Ny, Nz, ck, ao)));
+                const c = litOr(x, yy, z, Nx, Ny, Nz, ck, ao);
+                base.push(m.b.vert(x, yy, z, x / tile, (normalY > 0 ? -z : z) / tile, air ? patina(c, x, yy, z, ck, Ny, dist) : c));
             }
             for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
                 const a = base[j * (nx + 1) + i], b = a + 1, c = a + nx + 1, d = c + 1;
@@ -1153,9 +1227,18 @@ NMM.Kit = (function () {
         /** How far the wall surface stands out into the walkway here (before corners). */
         function relief(x, y, z) {
             // A clipped hedge is not a box: it bulges a little (not at its foot, where the kerb is).
-            if (hedge) return (noise(x * 0.9 + z * 0.9, y * 0.9) - 0.5) * 0.16 * sstep(0, 0.5, y - y0);
+            if (hedge) {
+                const round = noise(x * .9 + z * .9, y * .9) - .5;
+                const bud = air ? (noise((x + z + fieldX + fieldZ) * 1.71, y * 1.82) - .5) * .066 : 0;
+                return (round * .16 + bud) * sstep(0, .5, y - y0);
+            }
             // Rock: big lumps and small knobs, only ever out into the passage (so it always meets floor and roof).
-            if (rough) return rough * (0.62 * noise((x + z) * 0.55 + 3.7, (y - y0) * 0.6 + 1.3) + 0.38 * noise((x - z) * 1.6 + 17, (y - y0) * 1.6));
+            if (rough) {
+                const base = rough * (0.62 * noise((x + z) * 0.55 + 3.7, (y - y0) * 0.6 + 1.3) + 0.38 * noise((x - z) * 1.6 + 17, (y - y0) * 1.6));
+                if (!air || !air.minerals || !ceil) return base;
+                const lip = sstep(Math.max(2.28, H - 1.3), H, y - y0);
+                return base + lip * lip * (.22 + .61 * noise((x + fieldX) * .9, (z + fieldZ) * .9));
+            }
             return 0;
         }
         function wallPart(f, ck, m, ya, yb, tile, top) {
@@ -1202,7 +1285,8 @@ NMM.Kit = (function () {
                     if (top && j === nv && ragged) y += (noise(px * 1.7 + 11, pz * 1.7) - 0.4) * ragged;
                     const u = (alongX ? x : z) / tu, vv = (y - y0) / tv;
                     const ao = (0.42 + 0.58 * sstep(0, 1.0, y - y0)) * (ceil ? 0.7 + 0.3 * sstep(0, 0.7, y0 + H - y) : 1);
-                    row.push(m.b.vert(x, y, z, u, vv, litOr(x, y, z, Nx, Ny, Nz, ck, ao)));
+                    const color = litOr(x, y, z, Nx, Ny, Nz, ck, ao);
+                    row.push(m.b.vert(x, y, z, u, vv, air ? patina(color, x, y, z, ck, 0, Math.min(y - y0, (ceil ? H + y0 - y : 1))) : color));
                 }
                 rows.push(row);
             }
@@ -1271,7 +1355,7 @@ NMM.Kit = (function () {
             const [WM, WT] = wallOf(f);
             if (ov) {
                 placedOverlooks.push(Object.assign({ face: f, kind: OV.kind }, ov));
-                if (OV.kind === 'rail') wallFrom(f, k, quayM || (dado ? dadoM : WM), foot, y0 + (ov.h || OV.h), quayM ? (kit.trim && kit.trim.tile) || 1.2 : dado ? dado.tile || 1 : WT, false);
+                if (OV.kind === 'rail') wallFrom(f, k, quayM || (dado ? dadoM : WM), foot, y0 + railPlinth(ov.h || OV.h), quayM ? (kit.trim && kit.trim.tile) || 1.2 : dado ? dado.tile || 1 : WT, false);
                 else {
                     if (dado && dado.h <= OV.sill) { wallPart(f, k, dadoM, y0, y0 + dado.h, dado.tile || 1, false); wallPart(f, k, WM, y0 + dado.h, y0 + OV.sill, WT, false); }
                     else wallPart(f, k, dado ? dadoM : WM, y0, y0 + OV.sill, dado ? dado.tile || 1 : WT, false);
@@ -1279,6 +1363,7 @@ NMM.Kit = (function () {
                 }
                 continue;
             }
+            if (railReturn(k, f)) { wallFrom(f, k, quayM || WM, foot, y0 + railPlinth(OV.h), WT, false); continue; }
             if (dado) { wallFrom(f, k, dadoM, foot, y0 + dado.h, dado.tile || 1, false); wallPart(f, k, WM, y0 + dado.h, y0 + H, WT, true); }
             else wallFrom(f, k, WM, foot, y0 + H, WT, true);
         }
@@ -1417,6 +1502,24 @@ NMM.Kit = (function () {
             const [ax, az, bx, bz, nx, nz] = f, alongX = Math.abs(bx - ax) > Math.abs(bz - az);
             if (alongX) box(m, p - w, ya, Math.min(az, az + nz * rd), p + w, yb, Math.max(az, az + nz * rd), tile, ck, { back: [-nx, -nz] });
             else box(m, Math.min(ax, ax + nx * rd), ya, p - w, Math.max(ax, ax + nx * rd), yb, p + w, tile, ck, { back: [-nx, -nz] });
+            if (!contrast && kit.ribs.fillet && w >= .10 && rd >= .04 && richness > .55 && yb - ya > 1.5) {
+                const gold = mat(null, kit.ribs.fillet, 'fillet');
+                function band(M, a, b, low, high, projection) {
+                    const e = rd - .01, d = rd + projection;
+                    const i = (alongX ? az : ax) + (nx + nz) * e, j = i + (nx + nz) * (d - e);
+                    const u = Math.min(i, j), v = Math.max(i, j);
+                    if (alongX) box(M, p + a, low, u, p + b, high, v, tile, ck, { back: [-nx, -nz] });
+                    else box(M, u, low, p + a, v, high, p + b, tile, ck, { back: [-nx, -nz] });
+                }
+                for (const sign of [1, -1]) {
+                    const at = y => sign > 0 ? ya + y : yb - y;
+                    const trim = (M, width, h, h2, front) => band(M, -width, width, Math.min(at(h), at(h2)), Math.max(at(h), at(h2)), front);
+                    trim(m, w + .023, .035, .214, .035);
+                    trim(gold, w + .026, .193, .241, .04);
+                    trim(gold, w - .004, .271, .294, .017);
+                }
+                if (richness > .8) for (const x of [-w * .68, w * .68]) band(gold, x - .012, x + .012, ya + .31, yb - .31, .012);
+            }
         }
 
         // Kerbs (outdoors) or skirting (indoors) along the foot of every wall, so outside corners close. (Not on rock.)
@@ -1599,6 +1702,589 @@ NMM.Kit = (function () {
         }
         for (const l of lamps) if (!l.room) drawLamp(l, lampKind, y0 + H);
 
+        function railPlinth(h) {
+            if (contrast || !OV) return h;
+            switch (OV.style) {
+                case 'bollard': case 'bamboo': case 'guard': case 'cable': case 'inlay': case 'baluster': case 'picket':
+                    return Math.min(h * 0.54, Math.max(0.18, (kit.trim ? kit.trim.h : 0) + 0.018, rough + 0.085));
+                default: return h;
+            }
+        }
+        function railReturn(k, f) {
+            if (!GR || contrast || railPlinth(OV.h) >= OV.h || lowFaces.has(f) || cells.get(k).berth || ownWall(k)) return false;
+            const [x, z, a, b] = f;
+            const joins = (px, pz) => (facesAtPt.get(ptKey(px, pz)) || []).some(g => lowFaces.has(g));
+            return Math.hypot(a - x, b - z) < 0.86 && joins(x, z) && joins(a, b);
+        }
+        const styledRails = OV && OV.kind === 'rail' && railPlinth(OV.h) < OV.h;
+        let dressOuterWall = null;
+        if (!contrast && (kit.wall.detail || (OV && OV.style))) {
+            const density = api.density == null ? 1 : api.density;
+            const rich = density > 0.8, medium = density > 0.55;
+            const origin = lv.campaign && lv.origin ? lv.origin : { x: 0, y: 0 };
+            const place = placeHash(lv);
+            const batch = mat(null, '#ffffff', 'joinery').b, inks = new Map();
+            function ink(name, fill = 0) {
+                const id = name + ':' + fill;
+                if (!inks.has(id)) {
+                    const c = hex(name);
+                    inks.set(id, { b: {
+                        vert(x, y, z, u, v, light) {
+                            return batch.vert(x, y, z, u, v, [c[0] * (light[0] + fill), c[1] * (light[1] + fill), c[2] * (light[2] + fill)]);
+                        },
+                        tri: (a, b, c) => batch.tri(a, b, c)
+                    } });
+                }
+                return inks.get(id);
+            }
+            const brass = ink('#dda649', 0.08), iron = ink('#343342'), rope = ink('#e2bb80'), slate = ink('#30435a');
+            const metal = ink('#a1b7c4'), cyan = ink('#65efff', 0.75), ash = ink('#e9dfc5');
+            const stone = stoneM(), wood = kit.ribs ? mat(kit.ribs.mat, PLAIN.trim) : ink('#935232');
+            function bay(f, ck) {
+                const [x, z, bx, bz, nx, nz] = f, span = Math.hypot(bx - x, bz - z), tx = (bx - x) / span, tz = (bz - z) / span;
+                const W = (u, y, v = 0) => [x + tx * u + nx * v, y0 + y, z + tz * u + nz * v];
+                const B = (m, a, b, bottom, top, back, front) => {
+                    const p = W(a, bottom, back), q = W(b, top, front);
+                    box(m, Math.min(p[0], q[0]), p[1], Math.min(p[2], q[2]), Math.max(p[0], q[0]), q[1], Math.max(p[2], q[2]), 1, ck, { bottom: true });
+                };
+                const T = (m, a, b, r, r2 = r, n = 6) => tube(m, W(...a), W(...b), r, r2, n, ck);
+                function plate(m, pts, shades, both = false) {
+                    const v = pts.map(([u, y, d], i) => {
+                        const p = W(u, y, d);
+                        return m.b.vert(...p, u, y, litOr(...p, nx, 0, nz, ck, shades ? shades[i] : 1));
+                    });
+                    for (let i = 2; i < v.length; i++) {
+                        m.b.tri(v[0], v[i - 1], v[i]);
+                        if (both) m.b.tri(v[0], v[i], v[i - 1]);
+                    }
+                }
+                return { W, B, T, plate, span, ck, nx, nz, x, z, tx, tz };
+            }
+            function diamond(A, m, u, y, d, w, h) {
+                A.plate(m, [[u - w, y, d], [u, y - h, d], [u + w, y, d], [u, y + h, d]], [0.78, 0.55, 1, 1.35], true);
+            }
+            function cable(A, m, a, b, y, d, sag, r, n) {
+                const braid = m === rope && rich;
+                const N = Math.max(2, Math.round(n * density * (braid ? 2.2 : 1))), sides = medium ? 6 : 4, B = m.b;
+                let prev;
+                for (let i = 0; i <= N; i++) {
+                    const t = i / N, u = a + (b - a) * t, h = y - 4 * sag * t * (1 - t), row = [];
+                    for (let j = 0; j < sides; j++) {
+                        const a = 2 * Math.PI * j / sides, dy = Math.cos(a), dv = Math.sin(a);
+                        const p = A.W(u, h + r * dy, d + r * dv);
+                        const twist = braid ? [0.58, 1.25, 1.1][(j + i) % 3] : 1;
+                        row.push(B.vert(...p, t, j / sides, litOr(...p, A.nx * dv, dy, A.nz * dv, A.ck, twist)));
+                    }
+                    if (prev) for (let j = 0; j < sides; j++) {
+                        const k = (j + 1) % sides;
+                        B.tri(prev[j], prev[k], row[j]); B.tri(prev[k], row[k], row[j]);
+                    }
+                    prev = row;
+                }
+            }
+
+            function variation(A) {
+                return seeded(place ^ Math.imul(Math.round(A.x * 40) + origin.x * CELL * 40, 73856093) ^
+                    Math.imul(Math.round(A.z * 40) + origin.y * CELL * 40, 19349663) ^ ((A.nx + 2 * A.nz) * 137));
+            }
+
+            if (styledRails) {
+                const style = OV.style, posts = new Set(), starts = new Map(), stops = new Set();
+                const timber = ink('#784931'), cane = ink('#d3b565'), jade = ink('#489b8f', 0.16);
+                const dark = ink('#403850'), gold = ink('#f9b541'), porcelain = ink('#f9efdc');
+                const segments = placedOverlooks.slice(), railFaces = new Set(segments.map(o => o.face));
+                for (const [k, sh] of shapes) for (const f of sh.faces) if (railReturn(k, f)) {
+                    segments.push({ face: f, x: cells.get(k).x, y: cells.get(k).y });
+                    railFaces.add(f);
+                }
+                for (const part of segments) {
+                    const [x0, z0, x1, z1, nx, nz] = part.face;
+                    const o = (x1 - x0) * nz - (z1 - z0) * nx < 0 ? { ...part, face: [x1, z1, x0, z0, nx, nz] } : part;
+                    const [x, z, xx, zz] = o.face, h = o.h || OV.h;
+                    const id = (a, b) => ptKey(a, b) + '/' + nx + '/' + nz + '/' + h;
+                    starts.set(id(x, z), { o, h, end: id(xx, zz) });
+                    stops.add(id(xx, zz));
+                }
+                for (const [id, run] of starts) {
+                    if (stops.has(id)) continue;
+                    const { o, h } = run, [x, z, , , nx, nz] = o.face, base = railPlinth(h);
+                    const cellsAlong = [];
+                    let last = run, length = 0;
+                    do {
+                        const f = last.o.face;
+                        length += Math.hypot(f[2] - f[0], f[3] - f[1]);
+                        cellsAlong.push({ u: length, ck: key(last.o.x, last.o.y) });
+                        if (!starts.has(last.end)) break;
+                        last = starts.get(last.end);
+                    } while (last !== run);
+                    const end = last.o.face;
+                    const line = bay([x, z, end[2], end[3], nx, nz], cellsAlong[0].ck);
+                    const N = Math.max(1, Math.ceil(length / (style === 'bollard' ? 3.25 : 2.75)));
+                    for (let i = 0; i < N; i++) {
+                        const a = length * i / N, b = length * (i + 1) / N, L = b - a;
+                        const p = line.W(a, 0), q = line.W(b, 0);
+                        const ck = cellsAlong.find(c => c.u >= (a + b) / 2).ck;
+                        const A = bay([p[0], p[2], q[0], q[2], nx, nz], ck), { B, T, W } = A;
+                        const step = nx ? 0.009 : 0;
+                        const cap = style === 'bollard' ? wood : style === 'guard' || style === 'cable' ? slate : stone;
+                        const pad = Math.min(0.024, L * 0.12);
+                        B(cap, pad, L - pad, base - 0.011 + step, base + 0.042 + step, -0.136, rough ? 0.204 : 0.114);
+                        for (const u of [0, L]) {
+                            const [px, , pz] = W(u, 0), pk = ptKey(px, pz);
+                            if (posts.has(pk)) continue;
+                            posts.add(pk);
+                            const r = Math.min(0.103, L * 0.39), bottom = y0 + base + 0.02, top = y0 + h;
+                            const upright = (m, radius, y1, y2, seg = 7) => cyl(m, px, pz, radius, y1, y2, seg, 1, ck, m);
+                            const angle = (facesAtPt.get(pk) || []).some(f => !railFaces.has(f));
+                            if (angle && GR && L > 0.18 && !hedge && !rough) {
+                                upright(style === 'bollard' ? wood : style === 'guard' ? slate : stone, r, y0 - 0.01, y0 + H + 0.02, 6);
+                            } else if (style === 'bollard' || style === 'bamboo') {
+                                const bamboo = style === 'bamboo', w = r * (bamboo ? 0.77 : 1);
+                                upright(bamboo ? cane : wood, w, bottom, top + 0.128);
+                                upright(bamboo ? timber : iron, w * 1.14, top + 0.07, top + 0.118);
+                                if (medium) upright(bamboo ? timber : rope, w * 1.11, top - 0.072, top + 0.044);
+                                if (rich) {
+                                    for (const h of [-0.053, 0.012]) upright(bamboo ? rope : ink('#a27d4b'), w * 1.145, top + h, top + h + 0.013);
+                                    if (bamboo) upright(timber, w * 1.065, top - 0.348, top - 0.278);
+                                }
+                                if (rich && !bamboo) upright(iron, w * 1.09, bottom + 0.066, bottom + 0.119);
+                            } else if (style === 'guard' || style === 'cable') {
+                                upright(slate, r * 0.777, bottom, top + 0.052, 7);
+                                upright(style === 'guard' ? gold : cyan, r * 0.85, top - 0.145, top - 0.081, 6);
+                                if (medium) upright(metal, r * 0.965, bottom, bottom + 0.091, 7);
+                            } else if (style === 'picket') {
+                                upright(ash, r, bottom, top + 0.064, 4);
+                                upright(porcelain, r * 1.16, top + 0.04, top + 0.088, 4);
+                            } else {
+                                upright(stone, r * 1.12, bottom, top + 0.108, 8);
+                                upright(style === 'inlay' ? jade : stone, r * 1.25, top + 0.075, top + 0.143, 6);
+                            }
+                        }
+                        if (hedge && rich && L > 1.5 && keepsClear((p[0] + q[0]) / 2, (p[2] + q[2]) / 2)) {
+                            const rr = variation(A);
+                            if (rr() < 0.55) foliage(A, rr, kit.wall.detail, true);
+                        }
+                        if (style === 'bollard') {
+                            cable(A, rope, 0, L, h - 0.014, 0, L * 0.085, 0.044, 2 + L * 1.7);
+                        } else if (style === 'bamboo') {
+                            const y = h + step;
+                            T(cane, [0, y], [L, y], 0.055);
+                            if (medium) T(ink('#a28c45'), [0, y - 0.31], [L, y - 0.31], 0.031);
+                            if (rich) for (let j = 0.265; j < L - 0.12; j += 0.46) {
+                                T(ink('#8c6e34'), [j, y], [j + 0.03, y], 0.061, 0.056);
+                                T(ink('#e3ce76'), [j - 0.025, y], [j, y], 0.055, 0.062);
+                            }
+                        } else if (style === 'guard' || style === 'cable') {
+                            const y = h + step;
+                            if (style === 'guard') T(gold, [0, y], [L, y], 0.046);
+                            else cable(A, metal, 0, L, y, 0, L * 0.045, 0.031, 5);
+                            if (medium) T(slate, [0, y - 0.275], [L, y - 0.275], 0.026);
+                        } else if (style === 'picket') {
+                            B(ash, pad, L - pad, h - 0.2 + step, h - 0.105 + step, -0.052, -0.013);
+                            B(ash, pad, L - pad, base + 0.131 + step, base + 0.206 + step, -0.052, -0.013);
+                            const count = Math.floor(L / (medium ? 0.227 : 0.31));
+                            for (let j = 1; j < count; j++) {
+                                const u = j * L / count, tip = h - 0.065 * Math.sin(j / count * Math.PI);
+                                B(porcelain, u - 0.067, u + 0.067, base + 0.078, tip, -0.019, 0.024);
+                                A.plate(porcelain, [[u - 0.067, tip, 0.024], [u + 0.067, tip, 0.024], [u, tip + 0.078, 0.017]], null, true);
+                            }
+                        } else {
+                            const alien = style === 'inlay';
+                            B(stone, pad, L - pad, h - 0.072 + step, h + 0.024 + step, -0.109, 0.109);
+                            if (medium) B(alien ? cyan : stone, pad, L - pad, h - 0.103 + step, h - 0.07 + step, -0.08, 0.081);
+                            const count = Math.floor(L / (medium ? 0.377 : 0.51));
+                            for (let j = 1; j < count; j++) {
+                                const u = j * L / count;
+                                if (alien) {
+                                    T(dark, [u - 0.13, base], [u + 0.13, h - 0.044], 0.061, 0.036, 4);
+                                    if (medium) T(jade, [u + 0.13, base], [u - 0.13, h - 0.044], 0.046, 0.037, 4);
+                                } else {
+                                    T(stone, [u, base], [u, h - 0.27], 0.105, 0.044, 5);
+                                    T(stone, [u, h - 0.27], [u, h - 0.048], 0.044, 0.09, 5);
+                                    if (rich) T(stone, [u, base + 0.14], [u, base + 0.23], 0.114, 0.078, 5);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (OV && OV.kind === 'window' && OV.style) for (const o of placedOverlooks) {
+                const A = bay(o.face, key(o.x, o.y)), { span: L, B, T } = A;
+                const s = OV.sill, t = OV.top, kind = OV.style;
+                const body = kind === 'bulkhead' ? slate : kind === 'cabin' ? wood : stone;
+                const trim = kind === 'bulkhead' ? metal : kind === 'grille' ? iron : brass;
+                const step = A.nx ? 0.009 : 0;
+                B(body, 0.012, L - 0.012, s - 0.114 + step, s - 0.003 + step, -0.084, 0.142);
+                B(trim, 0.025, L - 0.025, s - 0.067, s - 0.046, 0.138, 0.148 + step);
+                B(body, 0.006, L - 0.006, t + 0.006 + step, Math.min(H - 0.045, t + 0.136 + step), -0.076, 0.111);
+                for (const side of [-1, 1]) {
+                    const u = side === -1 ? 0.08 : L - 0.08;
+                    B(body, u - 0.064, u + 0.064, s - 0.032, t + 0.023, -0.039, 0.094 + step);
+                    const v = u - side * 0.048;
+                    B(trim, v - 0.012, v + 0.012, s + 0.014, t, 0.088, 0.11 + step);
+                    if (kind === 'bulkhead') {
+                        for (const [y, sign] of [[s, 1], [t, -1]]) {
+                            T(slate, [u, y + sign * 0.32, 0.034], [u - side * 0.32, y, 0.034], 0.072, 0.072, 6);
+                            if (medium) T(cyan, [u - side * 0.079, y + sign * 0.241, 0.101], [u - side * 0.241, y + sign * 0.079, 0.101], 0.013, 0.013, 4);
+                        }
+                    } else if (kind === 'tracery') {
+                        const center = L * (side < 0 ? 0.25 : 0.75);
+                        for (const sign of [-1, 1]) {
+                            const begin = center + sign * (L / 4 - (sign === side ? 0.11 : 0.021));
+                            const point = j => [begin + (center - begin) * j * j, t - 0.48 * (1 - j), -0.055];
+                            for (let j = 0; j < 4; j++) T(body, point(j / 4), point((j + 1) / 4), 0.039, 0.039, 5);
+                        }
+                        diamond(A, brass, center, t - 0.064, 0.008, 0.061, 0.1);
+                        if (medium) B(body, u - 0.072, u + 0.072, s - 0.26, s - 0.074, 0.011, 0.093);
+                    } else {
+                        for (const y of [s + 0.14, t - 0.14]) {
+                            B(iron, u - 0.071, u + 0.071, y - 0.056, y + 0.056, 0.079, 0.121 + step);
+                            diamond(A, kind === 'cabin' ? brass : metal, u, y, 0.128 + step, 0.025, 0.025);
+                        }
+                        if (medium) T(trim, [u, s - 0.258, 0], [u, s - 0.063, 0.115], 0.035);
+                    }
+                }
+                if (kind === 'bulkhead') {
+                    T(metal, [0.069, 1.004, 0.108], [L - 0.069, 1.004, 0.108], 0.035);
+                    if (medium) B(cyan, 0.145, L - 0.145, t + 0.049, t + 0.075, 0.105, 0.125);
+                } else if (kind === 'tracery') {
+                    B(trim, L / 2 - 0.045, L / 2 + 0.045, t - 0.503, t - 0.435, -0.134, 0.05);
+                    B(body, L / 2 - 0.109, L / 2 + 0.109, t - 0.049, t + 0.196, 0.04, 0.132);
+                    diamond(A, brass, L / 2, t + 0.065, 0.138, 0.055, 0.089);
+                } else if (kind === 'grille' && medium) {
+                    for (const y of [s + 0.159, t - 0.104]) B(iron, 0.067, L - 0.067, y - 0.024, y + 0.024, -0.082, -0.011);
+                }
+            }
+
+            function foliage(A, rr, kind, rail) {
+                const { span: L, T, plate } = A;
+                const wild = kind === 'fronds', rose = kind === 'rose';
+                const palette = wild ? ['#b1cc49', '#549c3e', '#227840', '#6aaf35'] :
+                    rose ? ['#538431', '#719434', '#98b63a', '#408049'] : ['#6c9d7e', '#4c7853', '#8db959', '#396350'];
+                const leaf = (a, b, w, high) => {
+                    const m = ink(palette[Math.floor(rr() * palette.length)], 0.065);
+                    const du = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(du, dy) || 1;
+                    const c = [a[0] + du * 0.47, a[1] + dy * 0.47 + (high ? 0.086 : 0), (a[2] + b[2]) / 2 + 0.037];
+                    const edge = side => [c[0] - side * w * dy / len, c[1] + side * w * du / len, c[2] - w * 0.36];
+                    plate(m, [edge(-1), a, c, b], [0.68, 0.41, 1.07, 0.91], true);
+                    plate(m, [edge(1), b, c, a], [0.93, 1.1, 1.35, 0.57], true);
+                };
+                const bloom = (u, y, d, w) => {
+                    const flower = ink(rose ? (rr() < 0.5 ? '#f25280' : '#fff2c1') : wild ? '#ff7738' : '#aca6e5', 0.18);
+                    const point = t => [u + w * Math.cos(t), y + w * Math.sin(t), d + 0.013];
+                    for (let i = 0; i < 5; i++) {
+                        const t = 1.257 * i;
+                        plate(flower, [[u, y, d], point(t - 0.46), point(t + 0.46)], [0.48, 1, 1.2]);
+                    }
+                    diamond(A, brass, u, y, d + 0.016, w * 0.34, w * 0.34);
+                };
+                const base = rail ? railPlinth(OV.h) : H - 0.145;
+                const u = 0.4 + (L - 0.8) * rr();
+                const n = rail ? 3 : Math.round((wild ? 9 : 6) * density);
+                const scale = (rail ? 0.45 : wild ? 1 : 0.6) * (0.86 + rr() * 0.35);
+                for (let i = 0; i < n; i++) {
+                    const s = n === 1 ? 0 : i / (n - 1) * 2 - 1;
+                    leaf([u, base - 0.095, -0.065], [u + s * scale * (0.6 + rr() * 0.26), base + scale * (0.55 + rr() * 0.4 - s * s * 0.66), 0.09 + rr() * 0.15], scale * (0.084 + rr() * 0.065), true);
+                }
+                if (rail) return;
+                const curl = rr() < 0.5 ? 1 : -1, nVine = Math.round((wild ? 8 : 6) * density);
+                const origin = 0.36 + rr() * (L - 0.72), offset = rr() * 2, drop = 0.78 + rr() * 1.29;
+                const stem = t => [origin + curl * (0.072 + t * 0.04) * Math.sin(t * 8 + offset), H - t * drop, t ? 0.092 + rr() * 0.024 : -0.065];
+                let p = stem(0);
+                for (let i = 1; i <= nVine; i++) {
+                    const q = stem(i / nVine), sign = i % 2 ? 1 : -1;
+                    T(ink('#4e642b'), p, q, 0.019, 0.014, 4);
+                    leaf(q, [q[0] + sign * (0.088 + rr() * 0.175), q[1] - 0.08 - rr() * 0.147, 0.146], 0.066 + 0.035 * rr(), false);
+                    if (medium && rr() < (rose ? 0.55 : 0.18)) bloom(q[0], q[1], 0.143, 0.052 + rr() * 0.043);
+                    p = q;
+                }
+            }
+
+            function minerals(A, rr, kind) {
+                const { T, plate, span } = A;
+                const wet = kind === 'grotto', lunar = kind === 'geode';
+                const u = 0.56 + rr() * (span - 1.12), y = 0.6 + rr() * (H - 1.46);
+                const size = 0.32 + rr() * 0.24, d = rough + 0.025;
+                const high = [u + 0.09, y + size * 0.36, d + 0.04], low = [u - 0.06, y - size * 0.25, d];
+                const edge = [[-1, -0.3], [-0.62, -0.7], [0.81, -0.56], [1, 0.15], [0.7, 0.52], [-0.35, 0.93], [-0.9, 0.54]].map(([a, b]) => [u + size * a, y + size * b, 0]);
+                const rock = kit.wall.mat === kit.stone ? stone : mat(kit.wall.mat, PLAIN.wall, 'outcrop');
+                for (let i = 0; i < edge.length; i++) {
+                    const bottom = i <= 2, light = bottom ? 0.54 : 0.82 + rr() * 0.7;
+                    plate(rock, [edge[i], edge[(i + 1) % edge.length], bottom ? low : high], [0.4, 0.55, light], true);
+                }
+                plate(rock, [low, edge[3], high], [0.35, 0.53, 0.72], true);
+                plate(rock, [high, edge[0], low], [1.22, 0.61, 0.74], true);
+                if (wet || (!lunar && rr() < 0.15)) {
+                    const count = 2 + Math.round(6 * density);
+                    for (let i = 0; i < count; i++) {
+                        const x = u + ((i + 0.3 + 0.4 * rr()) / count - 0.5) * size, h = Math.min(y - 0.12, 0.14 + rr() * size * 1.04);
+                        const a = [x, y + 0.08, d - 0.045], b = [x + 0.046, y - h, d + 0.003];
+                        const moss = ink(i % 2 ? '#99a945' : '#387759', 0.1);
+                        T(moss, a, b, 0.033 + rr() * 0.027, 0.004, 4);
+                        if (medium && rr() < 0.39) diamond(A, ink('#9ef0fb', 0.41), b[0], b[1], b[2], 0.012, 0.023);
+                    }
+                }
+                const glow = lunar || wet ? ['#6dd7ed', '#8eabff', '#baeeff'] : ['#fcad48', '#ffcf55', '#fff399'];
+                const n = Math.max(1, Math.round((wet ? 2 : 5) * density));
+                for (let i = 0; i < n; i++) {
+                    const off = (i - (n - 1) / 2) * 0.074;
+                    const h = (wet ? 0.11 : 0.19) + rr() * size * (wet ? 0.23 : 0.68);
+                    const col = ink(glow[Math.floor(rr() * glow.length)], wet ? 0.35 : 0.24);
+                    const a = [u + off, y + 0.037, 0.054], b = [u + 0.038 + off * 1.55, y + h, d + 0.067];
+                    T(col, a, b, 0.056, 0.038, 5);
+                    T(ink(glow[2], 0.41), b, [b[0] + off * 0.19, b[1] + 0.068, b[2] + 0.016], 0.038, 0.001, 5);
+                }
+            }
+            function fracture(A, rr, u, y) {
+                const { plate, W } = A;
+                const point = (s, h, w) => {
+                    const p = W(s, h);
+                    return [s + w, h, relief(...p) + 0.012];
+                };
+                let a = u, b = y, w = 0.017;
+                for (let i = 0; i < 5; i++) {
+                    const c = a + 0.23 * (rr() - 0.5), d = b - 0.05 - rr() * 0.098;
+                    plate(ink('#342538'), [point(a, b, 0), point(c, d, 0), point(c, d, w * 0.86), point(a, b, w)]);
+                    if (medium) plate(ash, [point(a, b, -0.007), point(c, d, -0.004), point(c, d, 0), point(a, b, 0)]);
+                    a = c; b = d; w *= 0.86;
+                }
+            }
+
+            function books(A, rr, a, b) {
+                const { B, plate, W, nx, nz, ck } = A;
+                const covers = mat(kit.wall.mat, PLAIN.wall, 'spines');
+                const widths = [[19, 57], [62, 87], [91, 120], [124, 151], [151, 183], [213, 263], [266, 302], [305, 342],
+                    [345, 383], [388, 421], [423, 451], [452, 484], [490, 507], [528, 571], [618, 649]];
+                const run = (i, j, y, h, d) => {
+                    const [left, right] = widths[Math.floor(rr() * widths.length)];
+                    const v = (u, t) => {
+                        const p = W(u ? j : i, y + h * t, d);
+                        return covers.b.vert(...p, (u ? right : left) / 1024, 0.201 + t * 0.139,
+                            litOr(...p, nx, 0, nz, ck, (t ? 1.32 : 0.93) * (u ? 1 : 0.83)));
+                    };
+                    const f = [v(0, 0), v(1, 0), v(1, 1), v(0, 1)];
+                    covers.b.tri(f[0], f[1], f[2]); covers.b.tri(f[0], f[2], f[3]);
+                    plate(ash, [[i, y + h, d], [j, y + h, d], [j, y + h, 0], [i, y + h, 0]], [1.22, 1.19, 0.47, 0.45]);
+                    for (const u of [i, j]) plate(ink('#672819'), [[u, y, 0], [u, y, d], [u, y + h, d], [u, y + h, 0]], [0.45, 0.75, 0.94, 0.55], true);
+                };
+                const row = Math.floor(rr() * 3);
+                for (const r of (rich ? [row, row + 1] : [row])) {
+                    const y = [0.521, 1.02, 1.516, 2.053][r];
+                    B(wood, a, b, y - 0.052, y, 0.006, 0.105);
+                    if (medium) B(brass, a + 0.023, b - 0.023, y - 0.039, y - 0.026, 0.101, 0.112);
+                    const n = Math.max(3, Math.round((b - a) * 8.4 * density));
+                    let x = a + 0.015;
+                    for (let j = 0; j < n; j++) {
+                        const next = j + 1 === n ? b - 0.015 : a + (b - a) * (j + 1 + (rr() - 0.5) * 0.36) / n;
+                        run(x, next - 0.005, y, 0.29 + rr() * 0.121, 0.044 + rr() * 0.054);
+                        x = next;
+                    }
+                }
+            }
+
+            function timberwork(A, rr, a, b, dock) {
+                const { B, T, plate } = A;
+                const u = (a + b) / 2, level = 1.16 + rr() * 0.71, l = (b - a) / 2;
+                const strap = ink('#4d4844', 0.055);
+                if (!dock) {
+                    const dir = rr() < 0.5 ? -1 : 1;
+                    const sx = u + dir * (l - 0.054), sy = H - 0.91;
+                    B(wood, a - 0.098, b + 0.098, H - 0.33, H - 0.17, -0.014, 0.112);
+                    B(wood, sx - 0.072, sx + 0.072, sy - 0.166, sy + 0.151, -0.012, 0.115);
+                    T(wood, [sx, sy, 0.049], [u - dir * 0.15, H - 0.241, 0.049], 0.104, 0.089, 5);
+                    if (medium) {
+                        B(strap, sx - 0.078, sx + 0.078, sy - 0.114, sy - 0.041, 0.098, 0.126);
+                        for (const x of [sx - 0.04, sx + 0.04]) diamond(A, brass, x, sy - 0.078, 0.133, 0.017, 0.017);
+                    }
+                }
+                if (rr() < (dock ? 0.57 : 0.33)) {
+                    B(wood, u - 0.072, u + 0.072, level + 0.06, level + 0.38, -0.011, 0.043);
+                    B(strap, u - 0.028, u + 0.028, level + 0.225, level + 0.272, 0.028, 0.153);
+                    const n = medium ? 10 : 7;
+                    for (let j = 0; j < (rich ? 3 : 2); j++) {
+                        const color = j % 2 ? ink('#bd8c58') : rope;
+                        const point = i => {
+                            const t = 2 * Math.PI * i / n;
+                            return [u + Math.sin(t) * (0.169 + j * 0.016), level - 0.019 * j + Math.cos(t) * (0.28 + j * 0.016), 0.065 + j * 0.034];
+                        };
+                        for (let i = 0; i < n; i++) T(color, point(i), point(i + 1), 0.023, 0.023, 4);
+                    }
+                    T(rope, [u + 0.16, level, 0.103], [u + 0.184, level - 0.5, 0.065], 0.019);
+                    return;
+                }
+                const h = 0.178 + rr() * 0.07;
+                B(wood, a, b, level - h, level, -0.009, 0.031);
+                if (rich) B(wood, a + 0.035, b - 0.067, level - h - 0.137, level - h - 0.009, -0.017, 0.025);
+                B(strap, a - 0.017, b + 0.02, level + 0.015, level + 0.088, -0.01, 0.042);
+                const knot = ink('#5c2c14');
+                const v = level - h * 0.56;
+                for (const x of [a + 0.06, b - 0.06]) {
+                    diamond(A, iron, x, v, 0.038, 0.021, 0.021);
+                    diamond(A, brass, x, level + 0.05, 0.048, 0.021, 0.021);
+                }
+                plate(knot, [[u - l * 0.81, v + 0.021, 0.036], [u - 0.042, v + 0.007, 0.036], [u - 0.044, v + 0.021, 0.036]]);
+                diamond(A, knot, u + 0.033, v + 0.014, 0.042, 0.053, 0.027);
+            }
+            function services(A, rr, a, b, freight) {
+                const { B, T, plate } = A;
+                const L = b - a, u = (a + b) * 0.5, orange = ink('#f79944');
+                if (freight) {
+                    const side = rr() < 0.5 ? -1 : 1;
+                    for (const x of [u - 0.153, u + 0.153]) {
+                        T(metal, [x, 0.58, 0.064], [x, H - 0.23, 0.064], 0.048);
+                        for (const y of [0.62, 2.42, H - 0.28]) B(slate, x - 0.067, x + 0.067, y - 0.074, y + 0.074, -0.014, 0.121);
+                    }
+                    B(slate, u - 0.293, u + 0.293, 1.24, 1.53, 0.01, 0.119);
+                    T(orange, [u - side * 0.17, 1.43, 0.108], [u + side * 0.25, 1.34, 0.145], 0.039);
+                    if (rich) for (const x of [a + 0.085, b - 0.085]) {
+                        B(slate, x - 0.071, x + 0.071, 2.33, 2.55, -0.019, 0.074);
+                        B(metal, x - 0.037, x + 0.037, 2.37, 2.51, 0.059, 0.102);
+                    }
+                } else {
+                    T(slate, [a, H - 0.36, 0.06], [b, H - 0.36, 0.06], 0.055);
+                    if (medium) T(metal, [a, H - 0.239, 0.061], [b, H - 0.239, 0.061], 0.044);
+                    const wire = rr() < 0.5;
+                    for (const x of [a, b]) {
+                        B(slate, x - 0.043, x + 0.043, H - 0.492, H - 0.17, -0.008, 0.137);
+                        B(orange, x - 0.026, x + 0.026, H - 0.39, H - 0.337, 0.127, 0.144);
+                        B(slate, x - 0.037, x + 0.037, 0.874, 1.016, 0.006, 0.119);
+                    }
+                    T(metal, [a, 0.946, 0.097], [b, 0.946, 0.097], 0.033);
+                    B(slate, a, b, 0.691, 0.814, -0.01, 0.033);
+                    if (medium) B(cyan, a + 0.062, a + L * 0.48, 0.752, 0.776, 0.028, 0.041);
+                    if (wire) {
+                        cable(A, ink('#414768'), a, b, H - 0.46, 0.066, L * 0.17, 0.021, 6);
+                        if (rich) cable(A, orange, a, b, H - 0.446, 0.102, L * 0.124, 0.014, 6);
+                    } else {
+                        const w = Math.min(0.34, L * 0.367);
+                        B(slate, u - w, u + w, 1.36, 1.802, -0.009, 0.029);
+                        for (let j = 0; j < 4; j++) {
+                            const y = 1.409 + j * 0.082;
+                            plate(metal, [[u - w + 0.048, y, 0.059], [u + w - 0.048, y, 0.059],
+                                [u + w - 0.048, y + 0.041, 0.027], [u - w + 0.048, y + 0.041, 0.027]], [0.52, 0.52, 1.35, 1.35]);
+                        }
+                        B(cyan, u - w + 0.043, u - w + 0.127, 1.745, 1.766, 0.025, 0.037);
+                    }
+                }
+            }
+
+            function stonework(A, rr, kind, a, b) {
+                const { B, T, plate } = A;
+                const u = (a + b) * 0.5, w = Math.min(0.38, (b - a) / 2.6);
+                if (kind === 'relic') {
+                    const inlay = ink('#8cdcd0', 0.24), rose = ink('#ff9ed7', 0.42);
+                    const y = 1.6 + rr() * 0.6;
+                    B(stone, u - w, u + w, y - 0.79, y + 0.78, -0.035, 0.062);
+                    diamond(A, ink('#443252'), u, y, 0.068, w * 0.78, 0.44);
+                    diamond(A, rr() < 0.65 ? cyan : rose, u, y, 0.077, w * 0.33, 0.252);
+                    for (const side of [-1, 1]) {
+                        const p = [u + side * w * 0.91, y, 0.063];
+                        for (const sign of [-1, 1]) T(inlay, p, [u, y + sign * 0.53, 0.063], 0.017, 0.017, 4);
+                    }
+                } else if (kind === 'gilt') {
+                    B(wood, a, b, H - 0.238, H - 0.137, -0.01, 0.075);
+                    B(brass, a + 0.035, b - 0.035, H - 0.249, H - 0.214, 0.063, 0.09);
+                    const center = H - 0.352;
+                    for (const side of [-1, 1]) {
+                        const x = u + side * 0.132;
+                        T(brass, [u, center, 0.037], [x + side * 0.225, center + 0.142, 0.037], 0.024, 0.009);
+                        diamond(A, brass, x, center + 0.025, 0.043, 0.048, 0.078);
+                    }
+                    diamond(A, brass, u, center, 0.055, 0.076, 0.132);
+                    diamond(A, ink('#a5285e'), u, center, 0.06, 0.036, 0.068);
+                } else if (kind === 'heraldry' && rr() < 0.52) {
+                    const top = H - 0.34, h = 1.1 + 0.48 * rr();
+                    const cloth = ink(['#9c2757', '#334885', '#663879'][Math.floor(rr() * 3)], 0.16);
+                    T(brass, [u - w - 0.104, top, 0.068], [u + w + 0.104, top, 0.068], 0.022);
+                    for (const side of [-1, 1]) {
+                        const x = u + side * (w + 0.061);
+                        B(iron, x - 0.025, x + 0.025, top - 0.057, top + 0.054, -0.012, 0.094);
+                    }
+                    const fold = (t, v) => [u + t * w, top - v, 0.074 + (0.021 + 0.024 * v) * Math.cos(t * 2 * Math.PI)];
+                    for (let i = -4; i < 4; i++) {
+                        const l = i / 4, r = l + 0.25, left = h - Math.abs(l) * 0.264, right = h - Math.abs(r) * 0.264;
+                        const c = [1, 0.81, 0.47, 0.74][(i + 4) % 4], d = [0.81, 0.47, 0.74, 1][(i + 4) % 4];
+                        plate(cloth, [fold(l, 0), fold(l, left), fold(r, right), fold(r, 0)], [c, c * 0.89, d, d]);
+                        plate(brass, [fold(l, left), fold(l, left + 0.043), fold(r, right + 0.043), fold(r, right)]);
+                    }
+                    const y = top - h * 0.44;
+                    diamond(A, brass, u, y, 0.119, w * 0.52, 0.071);
+                    diamond(A, brass, u, y, 0.125, 0.069, 0.23);
+                    diamond(A, ash, u, y, 0.131, 0.044, 0.068);
+                } else {
+                    fracture(A, rr, u, 1.25 + rr() * (H - 1.66));
+                    if (kind === 'masonry') {
+                        const y = H - 0.646;
+                        const N = Math.ceil((b - a) / 0.61);
+                        for (let i = 0; i < N; i++) {
+                            const x = a + (b - a) * i / N;
+                            B(stone, x, x + (b - a) / N - 0.016, y, y + 0.173, -0.014, 0.09 + 0.035 * rr());
+                            if (medium && rr() < 0.51) for (let j = 0; j < 3; j++) {
+                                const mx = x + 0.113 + 0.086 * j + 0.008 * rr();
+                                T(ink(j % 2 ? '#677344' : '#8d983f', 0.038), [mx, y + 0.014, 0.088], [mx + 0.014, y - 0.084 - 0.269 * rr(), 0.069], 0.035, 0.002, 5);
+                            }
+                        }
+                    }
+                }
+            }
+
+            const kind = kit.wall.detail;
+            function dress(A, outer) {
+                const { span, W, x, z, tx, tz } = A, rr = variation(A);
+                if (span < 1.55 || rr() > density * (outer ? 0.68 : 1)) return;
+                if (kind === 'fronds' || kind === 'ivy' || kind === 'rose') {
+                    foliage(A, rr, kind, false);
+                    return;
+                }
+                if (kind === 'grotto' || kind === 'ore' || kind === 'geode') {
+                    minerals(A, rr, kind);
+                    return;
+                }
+                const ribs = kit.ribs;
+                const gap = 0.162 + (ribs ? ribs.w / 2 : 0);
+                const left = ribs && ribs.at === 'ends' ? ribs.w + 0.076 : 0.152;
+                const intervals = [];
+                let start = left;
+                if (ribs && ribs.every) {
+                    const e = ribs.every, first = Math.min(tx * x + tz * z, tx * x + tz * z + span);
+                    for (let p = Math.ceil((first + 0.35) / e) * e; p <= first + span - 0.35; p += e) {
+                        if (p - first - gap - start > 0.58) intervals.push([start, p - first - gap]);
+                        start = p - first + gap;
+                    }
+                }
+                if (span - left - start > 0.58) intervals.push([start, span - left]);
+                if (!intervals.length) return;
+                const pick = Math.floor(rr() * intervals.length);
+                for (let i = 0; i < intervals.length; i++) {
+                    if (i !== pick && !(kind === 'conduit' && rich)) continue;
+                    const [a, b] = intervals[i];
+                    if (kind === 'stacks') books(A, rr, a, b);
+                    else if (kind === 'quay' || kind === 'timber') timberwork(A, rr, a, b, kind === 'quay');
+                    else if (kind === 'freight' || kind === 'conduit') services(A, rr, a, b, kind === 'freight');
+                    else stonework(A, rr, kind, a, b);
+                }
+            }
+            if (kind) {
+                for (const [k, sh] of shapes) {
+                    const c = cells.get(k);
+                    if (c.kind === 'niche' || c.kind === 'deadend' || c.kind === 'treasure' || ownWall(k)) continue;
+                    for (const f of sh.faces) {
+                        if (overlookOf(k, f) || mountFaces.has(f) || faceKind.has(f) || setFrames.some(s => s.face === f)) continue;
+                        const A = bay(f, k), spot = A.W(A.span / 2, 0);
+                        if (A.span < 1.55 || ![0.15, 0.5, 0.85].every(t => { const v = A.W(t * A.span, 0); return keepsClear(v[0], v[2]); })) continue;
+                        if (lamps.some(l => l.wall && Math.hypot(l.wall.wx - spot[0], l.wall.wz - spot[2]) < A.span / 2 + 0.12)) continue;
+                        dress(A, false);
+                    }
+                }
+                if (!HB) dressOuterWall = (f, k) => {
+                    if (builtCells.has(k)) return;
+                    const [ax, az, bx, bz, nx, nz] = f;
+                    dress(bay((bx - ax) * nz - (bz - az) * nx < 0 ? [bx, bz, ax, az, nx, nz] : f, k), true);
+                };
+            }
+        }
+
         // --- overlooks: a coping along a low wall, a frame round a window; the ground out there ----------------------
         let outsideDrawn = null;        // the outside ground's material id, once drawn
         {
@@ -1619,6 +2305,7 @@ NMM.Kit = (function () {
                 const [ax, az, bx, bz, nx, nz] = o.face, ck = o.x + ',' + o.y;
                 const out = 0.24 + rough;              // the wall's thickness out from its face
                 if (o.kind === 'rail') {
+                    if (styledRails) continue;
                     const oh = o.h || OV.h;
                     // (a post a little wider than the kerb is deep, and a little prouder than it of the wall: the end of a kerb
                     // round the corner, or on in line, then stops inside it, not flush with its side or its face)
@@ -1670,12 +2357,59 @@ NMM.Kit = (function () {
             const O = kit.outside || null;
             if (O && O.ground && (placedOverlooks.length || exitStyle === 'open' || startOpen || openOut || (look.outdoor && (startOpenBuilt || exitOpen)))) {
                 outsideDrawn = O.ground;
-                // One big quad, evenly lit, a little below the open exit's own ground where there is one.
                 const gm = mat(O.ground, PLAIN.floor, 'outside'), W = lv.width * CELL, Hh = lv.height * CELL, M = 90, T = O.tile || 3, gy = y0 + (O.y == null ? -0.04 : O.y);
                 // Seen through windows the grounds are in daylight (not the room's dim air): no fog, their own light.
                 if (!look.outdoor) gm.m.fog = false;
                 const k = O.k || 0.8, col = look.outdoor ? litOr(W / 2, gy, Hh / 2, 0, 1, 0, '-', 1) : (contrast ? LIT1 : [k, k, k]);
+                const blend = !contrast && O.blend && api.tex(O.blend.mat) && O.blend;
+                const horizon = air && !look.outdoor && air.horizon && hex(air.horizon);
+                const mist = horizon && mat(null, '#ffffff', 'vistaMist');
+                if (mist) {
+                    mist.b.rgba = true;
+                    Object.assign(mist.m, { fog: false, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+                }
+                const film = blend && mat(blend.mat, PLAIN.floor, 'groundBlend');
+                if (film) {
+                    film.b.rgba = true;
+                    Object.assign(film.m, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, fog: gm.m.fog });
+                }
+                function patch(r, y, tile, c) {
+                    const step = horizon ? 5 : richness > .8 ? 3 : 4;
+                    const axis = (a, b, size) => {
+                        const v = [a];
+                        for (let t = Math.ceil(a / step) * step; t < b; t += step)
+                            if (t > a && (t >= -12 && t <= size + 12 || t % 8 === 0)) v.push(t);
+                        v.push(b);
+                        return v;
+                    };
+                    const xs = axis(r[0], r[2], W), zs = axis(r[1], r[3], Hh), n = xs.length;
+                    for (let j = 0; j < zs.length; j++) for (let i = 0; i < n; i++) {
+                        const x = xs[i], z = zs[j], u = x + fieldX, v = z + fieldZ, q = blend && blend.scale || .23;
+                        const a = noise(u * q, v * q), b = noise(u * .61 + 37, v * .61);
+                        const near = cells.has(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+                        const k = (.65 + .44 * b + .23 * a) * (near ? .67 : 1) * (1 + 3 * (air && air.bounce || 0));
+                        const water = O.water || O.waterTint;
+                        const rgb = water ? [c[0] * k * .44, c[1] * k * .79, c[2] * k * 1.04]
+                            : horizon ? [.12 * k, .16 * k, .34 * k] : [c[0] * k, c[1] * k, c[2] * k];
+                        function vertex(B, h, U, V, color, opacity) {
+                            const p = B.vert(x, y + h, z, U, V, color);
+                            if (opacity != null) B.c.push(opacity);
+                            if (i && j) { B.tri(p - n - 1, p - 1, p - n); B.tri(p - n, p - 1, p); }
+                        }
+                        vertex(gm.b, 0, u / tile, -v / tile, rgb);
+                        if (film) {
+                            const T = blend.tile || 4;
+                            vertex(film.b, .001, (.8 * u + .6 * v) / T, (.6 * u - .8 * v) / T, rgb, (blend.amount || .72) * sstep(.22, .78, .74 * a + .26 * b));
+                        }
+                        if (mist) {
+                            let d2 = Infinity;
+                            for (const o of placedOverlooks) d2 = Math.min(d2, (x - o.x * CELL - 2) ** 2 + (z - o.y * CELL - 2) ** 2);
+                            vertex(mist.b, .003, 0, 0, horizon, sstep(5, water ? 72 : 35, Math.sqrt(d2)) ** .8);
+                        }
+                    }
+                }
                 const quad = (m, r, y, tile, c) => {
+                    if ((film || mist) && m === gm) { patch(r, y, tile, c); return; }
                     const q = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]].map(p => m.b.vert(p[0], y, p[1], p[0] / tile, -p[1] / tile, c));
                     m.b.tri(q[0], q[3], q[1]); m.b.tri(q[1], q[3], q[2]);
                 };
@@ -1852,6 +2586,7 @@ NMM.Kit = (function () {
                         // n: out of the shed (the side the wall is seen from)
                         const f = alongX ? [a, line, b, line, 0, s === 0 ? -1 : 1] : [line, a, line, b, s === 3 ? -1 : 1, 0];
                         wallFrom(f, k, wallM, wallFoot, y0 + H, wt, false);    // (rows matching the maze walls they meet)
+                        if (dressOuterWall) dressOuterWall(f, k);
                         if (tm && !rough) kerbs.push([f, wallFoot, k, true]);
                         // (the harbour's posts and windows go up once every shed's walls are known: see facades below)
                         if (HB) facades.push({ f: f, k: k, a: a, b: b, alongX: alongX, line: line });
@@ -1874,6 +2609,7 @@ NMM.Kit = (function () {
                         if (b - a < 0.01) continue;
                         const f = alongX ? [a, line, b, line, 0, s === 0 ? -1 : 1] : [line, a, line, b, s === 3 ? -1 : 1, 0];
                         wallFrom(f, k, wallM, wallFoot, y0 + H, wt, false);    // (rows matching the maze walls they meet)
+                        if (dressOuterWall) dressOuterWall(f, k);
                         if (tm && !rough) kerbs.push([f, wallFoot, k, true]);
                         walls.push(f);
                     }
@@ -1942,7 +2678,11 @@ NMM.Kit = (function () {
                 for (const F of facades) {
                     const { f, k, a, b } = F, len = b - a;
                     const P = (u, y, d) => (F.alongX ? [u, y, F.line + f[5] * d] : [F.line + f[4] * d, y, u]);
-                    const bx = (m, u0, u1, ya, yb, d0, d1, tile) => { const p = P(u0, ya, d0), q = P(u1, yb, d1); box(m, Math.min(p[0], q[0]), ya, Math.min(p[2], q[2]), Math.max(p[0], q[0]), yb, Math.max(p[2], q[2]), tile, k); };
+                    const bx = (m, u0, u1, ya, yb, d0, d1, tile) => {
+                        const p = P(u0, ya, d0), q = P(u1, yb, d1);
+                        const back = styledRails && d0 === 0 ? { back: [-f[4], -f[5]] } : null;
+                        box(m, Math.min(p[0], q[0]), ya, Math.min(p[2], q[2]), Math.max(p[0], q[0]), yb, Math.max(p[2], q[2]), tile, k, back);
+                    };
                     // every post's centre along this wall, in order (the bays lie between them): a joint's post stands on
                     // the joint, a corner's and a plain end's just inside the wall's end
                     const ca = F.atA === 'joint' ? a : a + pw, cb = F.atB === 'joint' ? b : b - pw;
@@ -1974,7 +2714,14 @@ NMM.Kit = (function () {
                     for (let i = 0; i + 1 < all.length; i++) {
                         const m = (all[i] + all[i + 1]) / 2, clear = all[i + 1] - all[i] - 2 * pw, ww = Math.min(0.42, (clear - 0.36) / 4);
                         if (ww < 0.28) continue;
-                        bx(darkM, m - ww, m + ww, yb0, yb1, 0, o, 1);
+                        const lampsOn = styledRails && hash2(Math.round(m * 4 + fieldX), Math.round(F.line * 4 + fieldZ)) < .52;
+                        bx(lampsOn ? glow('#ffbd70') : darkM, m - ww, m + ww, yb0, yb1, 0, o, 1);
+                        if (styledRails && richness > .6) {
+                            const mid = (yb0 + yb1) * .5;
+                            bx(ridgeM, m - .026, m + .026, yb0 + .005, yb1 - .005, .034, .094, 1);
+                            bx(ridgeM, m - ww + .01, m + ww - .01, mid - .024, mid + .024, .037, .083, 1);
+                            bx(ridgeM, m - ww - .05, m + ww + .05, yb1 - .017, yb1 + .09, .022, .123, 1);
+                        }
                         for (const sg of [-1, 1]) bx(shutM, m + sg * ww, m + sg * 2 * ww, yb0 - 0.03, yb1 + 0.03, 0, o + 0.03, 1);   // shutters open
                         bx(ridgeM, m - ww - 0.06, m + ww + 0.06, yb0 - 0.07, yb0, 0, 0.1, 1);                                          // sill
                         const c = P(m, (yb0 + yb1) / 2, 0);
@@ -1990,17 +2737,24 @@ NMM.Kit = (function () {
         // line, or at an end that is no corner: each wall's end reads it the other way round), its kerb stops there and
         // the path's kerbs go on as they were: it had run on into the path's kerb, the two fighting over which was drawn.
         if (kerbs.length) {
-            const tm = mat(kit.trim.mat, PLAIN.trim), paths = kerbs.filter(q => !q[3]).map(q => q[0]), all = kerbs.map(q => q[0]);
-            const at = (g, pk) => ptKey(g[0], g[1]) === pk || ptKey(g[2], g[3]) === pk;
+            const tm = mat(kit.trim.mat, PLAIN.trim), paths = kerbs.filter(q => !q[3]).map(q => q[0]);
+            const junctions = new Map(), onPath = new Set(paths);
+            for (const [f] of kerbs) {
+                const a = ptKey(f[0], f[1]), b = ptKey(f[2], f[3]);
+                for (const pk of a === b ? [a] : [a, b]) {
+                    if (!junctions.has(pk)) junctions.set(pk, []);
+                    junctions.get(pk).push(f);
+                }
+            }
             const stops = new Map();                        // a shed's face -> the ends where its kerb stops
             for (const [f, , , shed] of kerbs) if (shed) for (const q of [[f[0], f[1]], [f[2], f[3]]]) {
-                const pk = ptKey(q[0], q[1]), meet = all.filter(g => g !== f && at(g, pk));
-                const across = paths.filter(g => g[4] * f[4] + g[5] * f[5] === 0);
-                const partWay = across.some(g => (g[0] === g[2] ? Math.abs(q[0] - g[0]) < 1e-6 && q[1] > Math.min(g[1], g[3]) + 1e-6 && q[1] < Math.max(g[1], g[3]) - 1e-6
+                const pk = ptKey(q[0], q[1]), meet = junctions.get(pk).filter(g => g !== f);
+                const across = g => g[4] * f[4] + g[5] * f[5] === 0;
+                const partWay = paths.some(g => across(g) && (g[0] === g[2] ? Math.abs(q[0] - g[0]) < 1e-6 && q[1] > Math.min(g[1], g[3]) + 1e-6 && q[1] < Math.max(g[1], g[3]) - 1e-6
                     : Math.abs(q[1] - g[1]) < 1e-6 && q[0] > Math.min(g[0], g[2]) + 1e-6 && q[0] < Math.max(g[0], g[2]) - 1e-6));
-                const ends = across.filter(g => at(g, pk));
+                const ends = meet.filter(g => onPath.has(g) && across(g));
                 const through = ends.length === 2 && ends[0][4] === ends[1][4] && ends[0][5] === ends[1][5];
-                const inLine = paths.some(g => g !== f && at(g, pk) && g[4] === f[4] && g[5] === f[5]);
+                const inLine = meet.some(g => onPath.has(g) && g[4] === f[4] && g[5] === f[5]);
                 let noCorner = false;
                 if (meet.length === 1) {
                     const g = meet[0], out = h => { const l = Math.hypot(h[2] - h[0], h[3] - h[1]) || 1, s1 = ptKey(h[0], h[1]) === pk ? 1 : -1; return [s1 * (h[0] - h[2]) / l, s1 * (h[1] - h[3]) / l]; };
@@ -4888,6 +5642,7 @@ NMM.Kit = (function () {
         const RADIUS = { bush: 0.9, crates: 0.6, barrels: 0.34, topiary: 0.45, planter: 0.45, table: 0.7, boulder: 0.65, stalagmite: 0.45, crystals: 0.4, goldheap: 0.65, pillar: 0.45, cones: 0.55, pedestal: 0.4 };
         const clearOfWalk = (kind, x, z) => walkDist(x, z) >= (RADIUS[kind] || 0.6) + 0.2;
         const props = kit.props || [];
+        const finishPieces = [];
         const placedProps = [];         // { kind, x, z, r }: what stands where (tests check the walk stays clear)
         const rockM = () => mat(kit.rock || kit.stone || kit.wall.mat, PLAIN.wall);
         const pick = a => a[Math.floor(rnd() * a.length)];
@@ -4902,7 +5657,11 @@ NMM.Kit = (function () {
                 const cm = mat(kit.crate || null, '#8a6a40');
                 const a = 0.42 + rnd() * 0.1;
                 box(cm, x - a, y0, z - a, x + a, y0 + 2 * a, z + a, 2 * a, ck, { local: true });
-                if (rnd() < 0.6) { const b = a * 0.8, ox = (rnd() - 0.5) * 0.2, oz = (rnd() - 0.5) * 0.2; box(cm, x - b + ox, y0 + 2 * a, z - b + oz, x + b + ox, y0 + 2 * a + 2 * b, z + b + oz, 2 * b, ck, { local: true }); }
+                if (rnd() < 0.6) {
+                    const b = a * 0.8, ox = (rnd() - 0.5) * 0.2, oz = (rnd() - 0.5) * 0.2;
+                    box(cm, x - b + ox, y0 + 2 * a, z - b + oz, x + b + ox, y0 + 2 * a + 2 * b, z + b + oz, 2 * b, ck, { local: true });
+                    if (kit.finish && !contrast && base == null) finishPieces.push({ ck, x: x + ox, z: z + oz, y: 2 * a, w: b, d: b, h: 2 * b });
+                }
                 return a * 1.15;
             }
             if (kind === 'barrels') {
@@ -4931,6 +5690,7 @@ NMM.Kit = (function () {
                     for (let i = 0; i < n; i++) {
                         const bw = 0.13 + rnd() * 0.05, bd = 0.1 + rnd() * 0.04, bh = 0.035 + rnd() * 0.035, ox = (rnd() - 0.5) * 0.05;
                         box(mat(null, pick(COLS)), x + sx + ox - bw, y, z - bd, x + sx + ox + bw, y + bh, z + bd, 1, ck);
+                        if (kit.finish && !contrast && base == null) finishPieces.push({ ck, x: x + sx + ox, z, y: y - y0, w: bw, d: bd, h: bh, book: true });
                         y += bh;
                     }
                 }
@@ -5164,7 +5924,8 @@ NMM.Kit = (function () {
             pen: function (F, h) {
                 const greens = h.feed === 'greens', wm = woodM(), sw = F.sfoot, fa = F.foot - 0.75, fh = greens ? 0.55 : 0.92;
                 for (const l of [-sw + 0.05, -0.42, 0.42, sw - 0.05]) F.B(wm, fa - 0.05, fa + 0.05, l - 0.05, l + 0.05, y0, y0 + fh + 0.06);
-                for (const y of greens ? [0.22, 0.46] : [0.4, 0.82]) F.B(wm, fa - 0.03, fa + 0.03, -sw, sw, y0 + y - 0.05, y0 + y + 0.05);
+                const end = air ? sw - 0.012 : sw;
+                for (const y of greens ? [0.22, 0.46] : [0.4, 0.82]) F.B(wm, fa - 0.03, fa + 0.03, -end, end, y0 + y - 0.05, y0 + y + 0.05);
                 if (greens) {
                     F.B(wm, F.foot - 0.45, F.foot - 0.02, -sw + 0.02, sw - 0.02, y0, y0 + 0.38);
                     F.B(plainM('#4a3424'), F.foot - 0.43, F.foot - 0.04, -sw + 0.04, sw - 0.04, y0 + 0.38, y0 + 0.4);
@@ -6450,6 +7211,425 @@ NMM.Kit = (function () {
                 if (free(x, z, 0.8) && clearOfWalk(kind, x, z) && !hidesArt) { const r = prop(kind, x, z, k, [Math.abs(DY[s]), Math.abs(DX[s])]); taken.push([x, z, 0.6]); placedProps.push({ kind: kind, x: x, z: z, r: r }); }
             }
         }
+        let shadeFoot = null;
+        if (air) {
+            const mark = mat(null, '#120f24', 'contacts'), B = mark.b, count = richness > .8 ? 9 : 6;
+            Object.assign(mark.m, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+            B.rgba = true;
+            function poolAt(x, z, r, y, wide = 1) {
+                const point = (u, v, a) => { const i = B.vert(u, y + .002, v, 0, 0, LIT1); B.c.push(a); return i; };
+                const mid = point(x, z, .79);
+                for (let i = 0; i < count; i++) {
+                    const t = i * Math.PI * 2 / count, u = Math.cos(t) * r * wide, v = Math.sin(t) * r;
+                    point(x + u * .85, z + v * .85, .52);
+                    point(x + u * 1.58 - (sunDir ? sunDir[0] * .26 : 0), z + v * 1.58 - (sunDir ? sunDir[2] * .26 : 0), 0);
+                    const a = mid + 1 + i * 2, b = mid + 1 + (i + 1) % count * 2;
+                    B.tri(mid, b, a); B.tri(a, b, a + 1); B.tri(a + 1, b, b + 1);
+                }
+            }
+            for (const p of placedProps) poolAt(p.x, p.z, p.r, y0);
+            if (FLOOR_LAMPS.includes(lampKind)) for (const l of lamps) if (!l.room) poolAt(l.x, l.z, .34, y0);
+            shadeFoot = poolAt;
+        }
+        if (!contrast && kit.finish && api.density !== 0) {
+            const { edge, inlay, vault, accent = '#cdac72' } = kit.finish;
+            const amount = api.density == null ? 1 : api.density, fine = amount > 0.6;
+            const B = mat(kit.finish.grain || 'castle/mat-marble', '#ffffff', 'finish').b, colours = new Map(), tau = Math.PI * 2;
+            const org = lv.campaign && lv.origin ? lv.origin : { x: 0, y: 0 }, ph = placeHash(lv);
+            const cellSeed = c => ph ^ Math.imul(c.x + org.x + 53, 73856093) ^ Math.imul(c.y + org.y - 23, 19349663);
+            const at = (r, a, h, shade = 1) => [Math.cos(a) * r, Math.sin(a) * r, h, shade];
+
+            function brush(ck, x, z, dx = 1, dz = 0, down = false, base = 0) {
+                const y = y0 + (down ? H : base), up = down ? -1 : 1;
+                const light = lit(x - dz * 0.32, y, z + dx * 0.32, 0, down ? -0.55 : 1, 0, ck, 1);
+                function face(col, pts, gain = 1, side = false) {
+                    if (!colours.has(col)) colours.set(col, hex(col));
+                    const rgb = colours.get(col), a = pts[0], b = pts[1], c = pts[2];
+                    const flip = !side && up * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) > 0;
+                    const start = B.p.length / 3;
+                    for (const [u, v, h, shade = 1] of pts) {
+                        const s = gain * shade * (0.84 + 0.18 * noise(u * 5 + 9.4, v * 7 + h * 2));
+                        B.vert(x + dx * u - dz * v, y + up * h, z + dx * v + dz * u, (u + h * 0.65) * 0.86, (v - h) * 0.86,
+                            [rgb[0] * light[0] * s, rgb[1] * light[1] * s, rgb[2] * light[2] * s]);
+                    }
+                    for (let i = 2; i < pts.length; i++) {
+                        if (flip) B.tri(start, start + i, start + i - 1);
+                        else B.tri(start, start + i - 1, start + i);
+                    }
+                }
+                function rect(col, x0, z0, x1, z1, h, gain) {
+                    face(col, [[x0, z0, h], [x1, z0, h], [x1, z1, h], [x0, z1, h]], gain);
+                }
+                function ring(col, r, w, h, n, phase = 0, gap = 0) {
+                    for (let i = 0; i < n; i++) {
+                        const a = phase + tau * i / n, b = a + tau / n - gap;
+                        face(col, [at(r, a, h), at(r, b, h), at(r - w, b, h, 0.64), at(r - w, a, h, 0.64)], i % 2 ? 0.91 : 1);
+                    }
+                }
+                function coil(x, z, size, h) {
+                    const n = fine ? 28 : 18;
+                    for (let i = 0; i < n; i++) {
+                        const point = (j, s) => {
+                            const a = 2 * tau * j / n, r = size * (0.25 + j / n * 0.75 - 0.24 * s);
+                            return [x + r * Math.cos(a), z + r * Math.sin(a), h, s ? 0.55 : 1.2];
+                        };
+                        face('#e1b772', [point(i, 0), point(i + 1, 0), point(i + 1, 1), point(i, 1)], i % 2 ? 1 : 0.8);
+                    }
+                }
+                return { face, rect, ring, coil };
+            }
+
+            function weather(P, rr, lo, hi, surface) {
+                const { face, rect, coil } = P, d = Math.max(rough, trimD) + 0.025;
+                const cloth = surface === 'rug' || surface === 'carpet', masonry = surface === 'flagstones' || surface === 'marble';
+                const select = A => A[Math.floor(rr() * A.length)];
+                if (edge === 'paint' || edge === 'seam' || (edge === 'bind' && (cloth || masonry))) {
+                    const steel = edge === 'seam', paint = edge === 'paint';
+                    const trim = cloth ? '#611e29' : steel ? '#243449' : '#493434';
+                    if (!paint) rect(trim, lo, d, hi, d + 0.19, 0.007);
+                    rect(paint ? '#fff0c1' : accent, lo, d + 0.14, hi, d + 0.17, 0.012);
+                    const n = Math.max(1, Math.round((hi - lo) / (paint ? 1.1 : 0.72)));
+                    for (let i = 0; i < n; i++) {
+                        const a = lo + (hi - lo) * i / n, b = a + (hi - lo) / n, mid = (a + b) / 2;
+                        if (steel || paint) {
+                            rect(steel ? '#8dabc0' : accent, a + 0.018, d, b - (steel ? 0.018 : 0.18), d + 0.11, 0.012, 0.75 + 0.25 * rr());
+                            if (fine && steel && i % 2 === 0) {
+                                rect('#243a49', a + 0.07, d + 0.025, a + 0.19, d + 0.078, 0.017);
+                                rect('#a0ebf8', a + 0.09, d + 0.039, a + 0.17, d + 0.063, 0.022);
+                            } else if (fine && paint) {
+                                face('#937658', [[mid, d, 0.017], [mid + 0.17, d, 0.017], [mid + 0.11, d + rr() * 0.08, 0.017]]);
+                            }
+                        } else if (fine) {
+                            face(accent, [[mid - 0.11, d + 0.07, 0.012], [mid, d + 0.012, 0.012],
+                                [mid + 0.11, d + 0.07, 0.012], [mid, d + 0.128, 0.012]]);
+                        }
+                    }
+                    return;
+                }
+                if (rr() > 0.86 * amount) return;
+                const u = lo + 0.24 + rr() * (hi - lo - 0.48), v = d + 0.12;
+                if (edge === 'leaf' || edge === 'petals' || edge === 'fronds' || edge === 'bloom') {
+                    const palette = edge === 'leaf' ? ['#b06136', '#b9aa42', '#a65038', '#8d9c41'] :
+                        edge === 'bloom' ? ['#97e6d6', '#8846ac', '#e692c6', '#62bdb4'] :
+                        edge === 'petals' ? ['#ffdde0', '#f6cc80', '#d88177', '#93af46'] :
+                        ['#9eb84c', '#478451', '#ae7737', '#e1b342'];
+                    const count = Math.ceil((5 + rr() * 3) * amount);
+                    for (let i = 0; i < count; i++) {
+                        const x = u - 0.37 + i * 0.74 / count, z = d + 0.035 + rr() * 0.17;
+                        const a = rr() * Math.PI, l = (0.65 + rr() * 0.6) * (edge === 'fronds' ? 0.26 : edge === 'petals' ? 0.11 : 0.18);
+                        const du = l * Math.cos(a), dv = l * Math.sin(a), col = select(palette);
+                        const stem = [x, z, 0.008, 0.46], tip = [x + du, z + dv, 0.012 + rr() * 0.016, 1.15];
+                        for (const s of [-1, 1]) face(col, [stem, [x + du * 0.44 + dv * 0.24 * s, z + dv * 0.44 - du * 0.24 * s, 0.007, 0.72], tip], s === 1 ? 1.2 : 0.8);
+                    }
+                } else if (edge === 'tar' || edge === 'rope' || edge === 'bind' || surface === 'floorboards' || cloth) {
+                    if (edge === 'bind' || cloth) {
+                        rect('#492725', lo, d + 0.02, hi, d + 0.06, 0.008);
+                        rect(accent, lo, d + 0.07, hi, d + 0.09, 0.008, 0.72);
+                    }
+                    for (let i = 0; i < (fine ? 5 : 2); i++) {
+                        const x = u - 0.25 + rr() * 0.5, z = v + 0.045 * i;
+                        face(i % 2 ? '#d7ad82' : '#674333', [[x - 0.27, z, 0.008], [x + 0.16, z + 0.006, 0.008], [x, z + 0.024, 0.008]], 0.6);
+                    }
+                    if (fine && (edge === 'tar' || edge === 'rope') && rr() < 0.36) coil(u, v + 0.07, 0.18, 0.019);
+                } else {
+                    if ((edge === 'crack' && surface !== 'straw') || (surface === 'rock' && rr() < 0.5)) {
+                        let x = u, z = d;
+                        for (let i = 0; i < 4; i++) {
+                            const b = x + 0.29 * (rr() - 0.5), t = z + 0.08 + rr() * 0.1, w = 0.008 * (4 - i);
+                            face('#302c29', [[x, z, 0.008], [x + w, z, 0.008], [b + w * 0.65, t, 0.008], [b, t, 0.008]]);
+                            if (i === 1) face('#38302a', [[b, t, 0.008], [b + 0.18, t + 0.015, 0.008], [b + 0.14, t + 0.03, 0.008]]);
+                            x = b; z = t;
+                        }
+                    }
+                    const n = Math.ceil((1 + rr() * 3.5) * amount);
+                    for (let i = 0; i < n; i++) {
+                        const x = u - 0.48 + i * 0.96 / n, z = v + rr() * 0.21, r = 0.025 + rr() * 0.072;
+                        const col = edge === 'ore' && i % 2 ? accent : select(['#9e927e', '#58606a', '#756960', '#b4a9a1']);
+                        const peak = [x - r * 0.15, z + r * 0.16, 0.015 + r * 0.14, 1.55];
+                        const base = [[x - r, z, 0.008], [x + r * 0.44, z - r * 0.69, 0.008], [x + r, z + r * 0.56, 0.008], [x - r * 0.38, z + r * 0.8, 0.008]];
+                        for (let j = 0; j < 4; j++) face(col, [base[j], base[(j + 1) % 4], peak], [0.78, 0.52, 0.42, 0.95][j]);
+                    }
+                }
+            }
+
+            function cove(P, rr, lo, hi) {
+                const { face, rect } = P;
+                if (vault === 'drip') {
+                    if (rr() > 0.56 * amount) return;
+                    const x = lo + 0.3 + rr() * (hi - lo - 0.6);
+                    for (let i = 0; i < (fine ? 5 : 2); i++) {
+                        const u = x + 0.16 * i, v = rough + 0.1 + rr() * 0.24, w = 0.07 + rr() * 0.09;
+                        const p = [u + rr() * 0.055, v, Math.min(ceilRough + 0.07 + rr() * 0.24, H - 2.53), 1.75];
+                        const rim = [[u - w, v, 0], [u, v + w, 0], [u + w, v, 0], [u, v - w, 0]];
+                        for (let j = 0; j < 4; j++) face(j === 0 ? accent : '#7b776a', [rim[j], rim[(j + 1) % 4], p], j === 0 ? 0.85 : 0.43);
+                    }
+                    return;
+                }
+                const vent = vault === 'duct', stone = vault === 'vault', ornate = vault === 'gilt';
+                const tint = vent ? '#607792' : stone ? '#8b7d68' : ornate ? '#e9c295' : '#825030';
+                const profile = vent ? [[0, 0.26], [0.12, 0.175], [0.36, 0.175], [0.47, 0.085], [0.485, 0]] :
+                    stone ? [[0, 0.61], [0.14, 0.37], [0.29, 0.2], [0.49, 0.08], [0.74, 0]] :
+                    [[0, 0.28], [0.13, 0.23], [0.16, 0.175], [0.3, 0.085], [0.32, 0.045], [0.39, 0]];
+                if (lo > -2) lo -= 0.62;
+                if (hi < 2) hi += 0.62;
+                const n = Math.max(1, Math.round((hi - lo) / (stone ? 1.1 : vent ? 2.1 : 5)));
+                for (let i = 0; i < n; i++) {
+                    const step = (hi - lo) / n, l = lo + step * i, r = l + step;
+                    const gain = 0.74 + 0.24 * rr(), gap = n > 1 ? 0.004 : 0;
+                    for (let j = 1; j < profile.length; j++) {
+                        const [a, h] = profile[j - 1], [b, t] = profile[j];
+                        const col = !stone && j === 2 && (ornate || vault === 'coffer') ? accent : tint;
+                        const lf = i === 0 && lo > -2, rt = i === n - 1 && hi < 2;
+                        const L = v => l + (lf ? Math.min(v, step - 0.05) : gap), Rg = v => r - (rt ? Math.min(v, step - 0.05) : gap);
+                        face(col, [[L(a), a, h, 0.55], [Rg(a), a, h, 0.61], [Rg(b), b, t], [L(b), b, t]], gain * (j % 2 ? 0.69 : 1.17));
+                    }
+                    if (vent) {
+                        const l = lo + step * i + (i === 0 && lo > -2 ? 0.34 : 0);
+                        const r = lo + step * (i + 1) - (i === n - 1 && hi < 2 ? 0.34 : 0);
+                        rect('#16202d', l + 0.04, 0.145, r - 0.04, 0.33, 0.182);
+                        rect('#81dfe9', l + 0.09, 0.255, r - 0.1, 0.31, 0.19, 1.6);
+                        if (fine) for (let j = 0; j < 3; j++) rect('#a0aebc', l + 0.09 + j * 0.065, 0.16, l + 0.13 + j * 0.065, 0.235, 0.19);
+                    }
+                }
+            }
+
+            function centre(P, rr, threshold) {
+                const { face, rect, ring } = P, roll = rr(), variation = Math.floor(roll * 4);
+                const dark = ['#223740', '#5e3130', '#473247', '#344339'][variation];
+                const cream = ['#e6c590', '#d3a478', '#d8b77e', '#dfc7a1'][variation];
+                const phase = variation * tau / 16, n = fine ? 24 : 12;
+                function diamond(u, v, w, d, col, h) {
+                    face(col, [[u - w, v, h, 0.67], [u, v - d, h], [u + w, v, h, 1.1], [u, v + d, h]]);
+                }
+                if (threshold) {
+                    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+                        diamond(sx * 1.235, sz * 1.235, 0.135, 0.135, dark, 0.014);
+                        if (fine) diamond(sx * 1.235, sz * 1.235, 0.079, 0.079, accent, 0.024);
+                    }
+                    return;
+                }
+                if (inlay === 'rug' || inlay === 'hatch') {
+                    const textile = inlay === 'rug', w = textile ? 1.14 : 0.86, h = textile ? 1.24 : 0.71;
+                    const dye = textile ? ['#883044', '#25505c', '#763455', '#8a2928'][variation] : '#543224';
+                    if (textile) rect(dye, -w, -h, w, h, 0.007);
+                    for (const s of [-1, 1]) {
+                        const trim = textile ? '#3c2429' : '#493426';
+                        rect(trim, s * w, -h, s * (w - 0.14), h, 0.011);
+                        rect(trim, -w + 0.14, s * h, w - 0.14, s * (h - 0.14), 0.011);
+                        rect(accent, s * (w - 0.02), -h + 0.02, s * (w - 0.045), h - 0.02, 0.015);
+                        rect(accent, -w + 0.045, s * (h - 0.02), w - 0.045, s * (h - 0.045), 0.015);
+                        if (textile && fine) {
+                            for (let i = -6; i <= 6; i++) {
+                                diamond(s * (w - 0.092), i * 0.17, 0.033, 0.062, cream, 0.015);
+                                diamond(i * 0.157, s * (h - 0.092), 0.057, 0.033, cream, 0.015);
+                            }
+                            for (let i = -16; i <= 16; i++) rect(cream, i * 0.067 - 0.014, s * h, i * 0.067 + 0.014, s * (h + 0.05 + rr() * 0.04), 0.011, 0.74);
+                        } else if (!textile) {
+                            rect('#342d2b', s * 0.47, -h + 0.06, s * 0.58, h - 0.06, 0.015);
+                            for (const z of [-0.53, -0.27, 0.27, 0.53]) diamond(s * 0.525, z, 0.03, 0.035, cream, 0.019);
+                        }
+                    }
+                    if (!textile) {
+                        for (let i = -2; i <= 2; i++) rect('#3e2a21', -w + 0.14, i * 0.21, w - 0.14, i * 0.21 + 0.012, 0.007);
+                        ring('#b68c51', 0.22, 0.039, 0.018, 12);
+                        return;
+                    }
+                    diamond(0, 0, 0.94, 1.05, accent, 0.011);
+                    diamond(0, 0, 0.89, 1.0, dark, 0.015);
+                    if (fine) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+                        diamond(sx * 0.75, sz * 0.83, 0.15, 0.19, cream, 0.012);
+                        diamond(sx * 0.75, sz * 0.83, 0.08, 0.11, dark, 0.016);
+                    }
+                } else if (inlay === 'pad' || inlay === 'hub') {
+                    const station = inlay === 'hub';
+                    if (station) ring('#25394e', 1.07, 0.39, 0.007, 8, tau / 16);
+                    ring(station ? '#839ab2' : '#e5dac1', 1.04, 0.077, 0.012, 8, tau / 16, 0.051);
+                    ring(accent, 0.835, 0.08, 0.012, fine ? 16 : 8, tau / 16, 0.077);
+                    if (fine && station) for (const s of [-1, 1]) for (let i = -variation; i <= variation; i++)
+                        rect('#557790', i * 0.11 - 0.032, s * 1.045, i * 0.11 + 0.032, s * 1.18, 0.007);
+                    return;
+                } else if (inlay === 'drain') {
+                    const r = 0.41 + 0.04 * variation;
+                    face('#251f1e', Array.from({ length: 12 }, (_, i) => at(r, tau * i / 12, 0.008)));
+                    ring('#78624a', r + 0.14, 0.16, 0.013, 12, 0, 0.013);
+                    for (let i = -3; i <= 3; i++) {
+                        const x = r * i * 0.253, h = Math.sqrt(r * r - x * x);
+                        rect('#706154', x - 0.026, -h, x + 0.026, h, 0.017);
+                        if (fine) rect('#b19677', x - 0.024, -h, x - 0.012, h, 0.021);
+                    }
+                    for (const s of [-1, 1]) rect('#60513f', -r, s * 0.17, r, s * 0.22, 0.024);
+                    return;
+                } else if (inlay === 'tide') {
+                    const steps = fine ? 36 : 18;
+                    for (let i = 0; i < steps; i++) {
+                        const p = (i, k) => at((0.09 + 0.76 * (i / steps) ** 1.6) * k, phase + 2 * tau * i / steps, 0.004, k);
+                        face(i % 3 ? '#af9872' : cream, [p(i, 0.49), p(i + 0.91, 0.49), p(i + 0.91, 1), p(i, 1)]);
+                    }
+                    return;
+                } else if (inlay === 'rose') {
+                    ring(dark, 0.86, 0.185, 0.007, n);
+                    ring(accent, 0.83, 0.04, 0.011, n);
+                    if (fine) ring(cream, 0.753, 0.042, 0.011, n, 0, 0.103);
+                    face(dark, Array.from({ length: n }, (_, i) => at(0.675, i * tau / n, 0.007, 1.3)));
+                    for (let i = 0; i < 8; i++) {
+                        const a = phase + i * tau / 8, r = i % 2 ? 0.41 : 0.65;
+                        for (const s of [-1, 1]) face(accent, [at(0.05, a, 0.014), at(0.21, a + s * 0.37, 0.014, 0.54), at(r, a, 0.014)], s === 1 ? 1.05 : 0.64);
+                    }
+                    ring(cream, 0.137, 0.032, 0.019, 12);
+                    diamond(0, 0, 0.081, 0.081, dark, 0.019);
+                    return;
+                } else if (inlay === 'mosaic') {
+                    const sides = edge === 'bloom' ? 6 : 8;
+                    for (let j = 0; j < (fine ? 3 : 2); j++) {
+                        const r = 0.88 - 0.248 * j, step = tau / sides;
+                        for (let i = 0; i < sides; i++) {
+                            if (rr() < 0.15) continue;
+                            const a = phase + step * (i + (j % 2) * 0.5) + 0.022, b = a + step - 0.055;
+                            const tile = j === 1 ? accent : dark;
+                            face(tile, [at(r, a, 0.004), at(r, b, 0.004), at(r - 0.168, b, 0.004, 0.47), at(r - 0.168, a, 0.004, 0.56)], 0.54 + rr() * 0.53);
+                            if (j === 0 && fine) face(accent, [at(r - 0.09, a + 0.112, 0.014), at(r - 0.09, b - 0.112, 0.014), at(r - 0.131, (a + b) * 0.5, 0.014)], 0.75);
+                        }
+                    }
+                    return;
+                } else if (inlay === 'garden') {
+                    ring(dark, 0.87, 0.09, 0.007, n, phase, 0.047);
+                    ring(cream, 0.743, 0.035, 0.007, n, phase);
+                    const count = 6 + variation;
+                    for (let i = 0; i < count; i++) {
+                        const a = phase + i * tau / count, end = at(0.69, a, 0.014);
+                        const tint = i % 2 ? '#8d7352' : '#74764e';
+                        for (const s of [-1, 1]) {
+                            const inner = at(0.16, a, 0.014, 0.54);
+                            face(tint, [inner, at(0.38, a + 0.31 * s, 0.014), at(0.59, a + 0.22 * s, 0.014), end], s > 0 ? 1.13 : 0.79);
+                            if (fine) face(cream, [at(0.16, a, 0.02), at(0.47, a + 0.084 * s, 0.02), at(0.634, a, 0.02)]);
+                        }
+                    }
+                    face(accent, Array.from({ length: 10 }, (_, i) => at(0.157, i * tau / 10, 0.012)));
+                    return;
+                } else return;
+                for (let i = 0; i < 4; i++) {
+                    const a = i * tau / 4;
+                    for (const s of [-1, 1]) face(cream, [at(0.14, a, 0.019), at(0.36, a + s * 0.34, 0.019, 0.71), at(0.74, a, 0.019)], s > 0 ? 1 : 0.69);
+                    const c = a + tau / 8;
+                    face(accent, [at(0.19, c, 0.019), at(0.32, c + 0.25, 0.019), at(0.457, c, 0.019), at(0.32, c - 0.25, 0.019)]);
+                }
+                diamond(0, 0, 0.118, 0.118, cream, 0.019);
+            }
+
+            function fitting(ck, x, z, w, d, base, h, kind) {
+                const book = kind === 'book', table = kind === 'table', metal = edge === 'paint' || edge === 'seam';
+                const rim = metal ? '#445a73' : '#573526';
+                for (let i = 0; i < 4; i++) {
+                    const { face } = brush(ck, x, z, DX[i], DY[i], false, base);
+                    const a = i % 2 ? w : d, b = i % 2 ? d : w;
+                    function plate(col, u0, u1, v, y1, y2) {
+                        face(col, [[u0, v, y1, 0.49], [u1, v, y1, 0.61], [u1, v, y2], [u0, v, y2, 0.89]], 0.87, true);
+                    }
+                    if (book) {
+                        if (i !== 1) plate('#e8cfa1', -a + 0.008, a - 0.008, b + 0.004, 0.007, h - 0.007);
+                        else for (const s of [-1, 1]) plate(accent, s * 0.55 * a - 0.009, s * 0.55 * a + 0.009, b + 0.004, 0.003, h - 0.003);
+                    } else if (table) {
+                        plate('#633620', -a, a, b, -0.13, 0);
+                        plate(accent, -a, a, b + 0.006, -0.036, -0.021);
+                    } else {
+                        for (const s of [-1, 1]) {
+                            const u = s * a * 0.74;
+                            plate(rim, u - 0.034, u + 0.034, b + 0.007, 0.01, h - 0.01);
+                            plate(metal ? '#abbcc6' : '#ae8357', u - 0.016, u + 0.016, b + 0.012, h - 0.108, h - 0.076);
+                        }
+                        plate(rim, -a, a, b + 0.011, 0.035, 0.092);
+                        if (fine) plate(rim, -a, a, b + 0.016, h - 0.065, h - 0.025);
+                    }
+                }
+            }
+            function polish(pr, ck, rr) {
+                const { kind, x, z, r } = pr;
+                const { face, ring, coil, rect } = brush(ck, x, z);
+                function band(r0, r1, bottom, top, col, count = 12, phase = 0) {
+                    for (let i = 0; i < count; i++) {
+                        const a = phase + i * tau / count, b = a + tau / count;
+                        face(col, [at(r0, a, bottom, 0.5), at(r1, a, top), at(r1, b, top), at(r0, b, bottom, 0.5)],
+                            0.81 + 0.31 * Math.cos(a + 0.84), true);
+                    }
+                }
+                if (kind === 'barrels') {
+                    const metal = edge === 'paint' || edge === 'seam', iron = metal ? '#727e85' : '#3f3935';
+                    band(0.329, 0.332, 0.851, 0.958, iron);
+                    band(0.33, 0.325, 0.015, 0.084, iron);
+                    ring(iron, 0.332, 0.04, 0.958, 12);
+                    if (!metal) {
+                        for (let i = -2; i <= 2; i++) {
+                            const d = i * 0.107, w = Math.sqrt(0.295 ** 2 - d * d);
+                            rect('#2c1d17', -w, d - 0.006, w, d + 0.006, 0.954);
+                        }
+                        if (fine && (edge === 'rope' || edge === 'tar')) coil(0, 0, 0.245, 0.963);
+                    } else ring(accent, 0.094, 0.029, 0.955, 8);
+                } else if (kind === 'crates') fitting(ck, x, z, r / 1.15, r / 1.15, 0, 2 * r / 1.15, 'crate');
+                else if (kind === 'table') fitting(ck, x, z, 0.55, 0.38, 0.69, 0.05, 'table');
+                else if (kind === 'pedestal') {
+                    const dye = ['#4579a0', '#487f76', '#94565e', '#77659e'][Math.floor(rr() * 4)];
+                    band(0.113, 0.156, 1.067, 1.125, accent);
+                    band(0.156, 0.2, 1.125, 1.225, dye);
+                    band(0.2, 0.199, 1.225, 1.25, accent);
+                    band(0.199, 0.17, 1.25, 1.34, dye);
+                    band(0.17, 0.077, 1.34, 1.418, dye);
+                    band(0.077, 0.07, 1.418, 1.495, dye);
+                    band(0.07, 0.103, 1.495, 1.556, accent);
+                    band(0.103, 0.103, 1.556, 1.607, dye);
+                    ring(accent, 0.103, 0.024, 1.607, 12);
+                    face('#271b25', Array.from({ length: 12 }, (_, i) => at(0.08, i * tau / 12, 1.603)));
+                } else if (kind === 'topiary' || kind === 'planter') {
+                    const round = kind === 'topiary';
+                    if (round) {
+                        band(0.31, 0.344, 0.421, 0.493, '#8d5540', 10);
+                        band(0.344, 0.312, 0.493, 0.561, '#d7bb89', 10);
+                    } else band(0.518, 0.52, 0.367, 0.464, accent, 4, tau / 8);
+                    const n = Math.floor(19 * amount), phase = rr() * tau;
+                    for (let i = 0; i < n; i++) {
+                        const a = phase + i * tau / n, h = 0.89 + rr() * 0.23;
+                        const tip = at(0.438, a, h + rr() * 0.14 + 0.025);
+                        const tint = i % 2 ? '#82a954' : '#608541';
+                        face(tint, [at(0.31, a, h - 0.15, 0.35), tip, at(0.427, a + 0.13, h)], 1.2, true);
+                        face(tint, [at(0.31, a, h - 0.15, 0.31), at(0.427, a - 0.13, h), tip], 0.74, true);
+                        if (i % 7 === 0) {
+                            const p = at(0.431, a, h);
+                            for (let j = 0; j < 5; j++) {
+                                const b = j * tau / 5, c = b + tau / 5;
+                                const bud = (t, r) => at(0.456, a + Math.cos(t) * r, h + 0.42 * Math.sin(t) * r);
+                                face('#eeb880', [p, bud(c, 0.06), bud(b + tau / 10, 0.13), bud(b, 0.06)], 1.16, true);
+                            }
+                        }
+                    }
+                } else if (kind === 'pillar') {
+                    band(0.282, 0.292, 0.245, 0.313, accent);
+                    band(0.292, 0.27, 0.313, 0.341, '#584a3e');
+                }
+            }
+            const eligible = c => c && !c.beyond && (c.kind === 'path' || c.square && c.kind !== 'niche');
+            for (const [k, c] of cells) {
+                if (!(c.kind === 'path' || c.square && c.kind !== 'niche')) continue;
+                const x = c.x * CELL + 2, z = c.y * CELL + 2, seed = cellSeed(c), w = 2 - c.c;
+                if (inlay && c.square) centre(brush(k, x, z), seeded(seed ^ 0x6465aa), c.kind !== 'junction' || c.join != null);
+                for (let s = 0; s < 4; s++) {
+                    if (c.open[s]) continue;
+                    const dx = -DY[s], dz = DX[s], ax = x + DX[s] * w, az = z + DY[s] * w;
+                    const lo = !c.square && c.open[(s + 3) % 4] ? -2 : -w + 0.62;
+                    const hi = !c.square && c.open[(s + 1) % 4] ? 2 : w - 0.62;
+                    if (hi - lo < 0.62) continue;
+                    const rr = seeded(seed ^ Math.imul(s + 41, 83492791));
+                    if (vault && ceil && (fine || rr() < amount)) cove(brush(k, ax, az, dx, dz, true), rr, lo, hi);
+                    if (edge && !c.square) weather(brush(k, ax, az, dx, dz), rr, lo, hi, surfaceAt && surfaceAt.get(k));
+                }
+            }
+            if (fine) {
+                for (const p of placedProps) {
+                    const k = key(Math.floor(p.x / CELL), Math.floor(p.z / CELL)), c = cells.get(k);
+                    if (eligible(c)) polish(p, k, seeded(cellSeed(c) ^ 0x74ef84));
+                }
+                for (const p of finishPieces) if (eligible(cells.get(p.ck))) fitting(p.ck, p.x, p.z, p.w, p.d, p.y, p.h, p.book ? 'book' : 'crate');
+            }
+        }
+
         // --- the open ground (kit.grounds): what stands out there ---------------------------------------------------
         // Reasonable spots to see outward from. A clearing seen over a low wall is never a
         // bare floor: now and then one of the place's own things stands in it (grounds.dress: a bush, a boulder, a broken
@@ -6486,12 +7666,51 @@ NMM.Kit = (function () {
             }
         }
         // --- the land round the maze (js/render/land.js: look.kit.land): trees, rocks, ruins out to the haze -----------
-        // Outdoors, once the outside ground is laid: clear of every cell, block, keep, way in or out and taken spot.
-        const land = outsideDrawn && look.outdoor && NMM.Land && NMM.Land.build ? NMM.Land.build({
+        const vista = !contrast && OUT && OUT.scene && placedOverlooks.length;
+        if (vista && !kit.land) kit.land = { scene: OUT.scene };
+        const land = (outsideDrawn && look.outdoor || vista) && NMM.Land && NMM.Land.build ? NMM.Land.build({
             THREE: THREE, root: root, level: lv, theme: th, look: look, kit: kit, contrast: contrast, density: api.density, tex: api.tex,
-            light: (x, y, z, nx, ny, nz, ao) => litOr(x, y, z, nx, ny, nz, '-', ao), pathY: y0, cells: cells, ground: ground,
-            OPEN: OPEN, MASS: MASS, island: island, beyond: beyond, spots: spots, free: free, inEndArea: inEndArea
+            light: (x, y, z, nx, ny, nz, ao) => {
+                const c = litOr(x, y, z, nx, ny, nz, '-', ao);
+                if (air && air.bounce) for (let i = 0; i < 3; i++) c[i] += skylight[i] * air.bounce * (.84 + .36 * ny);
+                return c;
+            }, pathY: y0, cells: cells, ground: ground,
+            OPEN: OPEN, MASS: MASS, island: island, beyond: beyond, spots: spots, free: free, inEndArea: inEndArea, overlooks: placedOverlooks
         }) : null;
+        if (shadeFoot && OUT && OUT.ground && land) {
+            for (const p of dressed) shadeFoot(p.x, p.z, p.r, groundY);
+            for (const p of land.placed) {
+                if (p.len || p.zone === 'far' || p.zone === 'shore' || p.r < .32 || p.kind === 'wash') continue;
+                const r = Math.min(2.7, p.r);
+                if (p.zone === 'sea' || OUT.water || OUT.waterTint) shadeFoot(p.x, p.z, r * .72, p.y, 1.4);
+                else shadeFoot(p.x, p.z, r * .96, p.y, 1.1);
+            }
+        }
+        if (air && richness > .55 && wash.size) {
+            const daylight = mat(null, air.fill || '#c4e5ff', 'daylight');
+            const B = daylight.b;
+            B.rgba = true;
+            Object.assign(daylight.m, { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+            daylight.m.forceSinglePass = true;
+            for (const f of wash.values()) {
+                const [x, z, X, Z, nx, nz] = f;
+                const h = OV.top - .084, len = Math.hypot(X - x, Z - z);
+                const ray = (u, v, k) => {
+                    const gap = v * .95;
+                    const dx = (u - .5) * len * (1 + v * .14) + v * .4;
+                    const p = B.vert((x + X) / 2 + nz * dx + nx * gap, y0 + h - v * (h - .08), (z + Z) / 2 - nx * dx + nz * gap, u, v, LIT1);
+                    B.c.push(k);
+                    return p;
+                };
+                for (const [l, r] of [[.04, .48], [.52, .96]]) {
+                    const w = r - l;
+                    for (let j = 0; j <= 2; j++) for (let i = 0; i < 5; i++) {
+                        const p = ray(l + w * i / 4, j * .5, [.105, .042, 0][j] * [0, .61, 1, .76, 0][i]);
+                        if (j && i) { B.tri(p - 6, p - 1, p); B.tri(p - 6, p, p - 5); }
+                    }
+                }
+            }
+        }
         // --- the rooms: a doorway in the path's wall, a roof outdoors, their lamp, their furniture --------------------
         // Furniture stands along the side walls (|u| from about 1.3 out), in the half of the room seen through the doorway,
         // never in front of the scene at the back; only flat things (a rug, a mat) lie in the middle.
@@ -6835,11 +8054,56 @@ NMM.Kit = (function () {
             }
             B.i = keep;
         }
-        for (const m of Object.values(mats)) { const mesh = m.b.mesh(THREE, m.m); if (mesh) { root.add(mesh); m.mesh = mesh; } }
+        const details = [];
+        function partition(mesh) {
+            const source = mesh.geometry, idx = source.index.array, xyz = source.attributes.position.array;
+            const bins = new Map(), span = look.outdoor ? 24 : 18;
+            for (let j = 0; j < idx.length; j += 3) {
+                const a = idx[j] * 3;
+                const id = Math.floor(xyz[a] / span) + 65536 * Math.floor(xyz[a + 2] / span);
+                let bin = bins.get(id);
+                if (!bin) { bin = { indices: [], box: new THREE.Box3() }; bins.set(id, bin); }
+                const { min, max } = bin.box;
+                for (let i = j; i < j + 3; i++) {
+                    bin.indices.push(idx[i]);
+                    const t = idx[i] * 3, x = xyz[t], y = xyz[t + 1], z = xyz[t + 2];
+                    min.x = Math.min(min.x, x); min.y = Math.min(min.y, y); min.z = Math.min(min.z, z);
+                    max.x = Math.max(max.x, x); max.y = Math.max(max.y, y); max.z = Math.max(max.z, z);
+                }
+            }
+            for (const bin of bins.values()) {
+                const g = new THREE.BufferGeometry();
+                for (const attr of Object.keys(source.attributes)) g.setAttribute(attr, source.attributes[attr]);
+                g.setIndex(bin.indices);
+                g.boundingBox = bin.box;
+                g.boundingSphere = bin.box.getBoundingSphere(new THREE.Sphere());
+                const section = new THREE.Mesh(g, mesh.material);
+                section.renderOrder = mesh.renderOrder;
+                root.add(section);
+                details.push(section);
+            }
+        }
+        for (const m of Object.values(mats)) {
+            const mesh = m.b.mesh(THREE, m.m);
+            if (mesh) {
+                if (m.b.rgba) mesh.renderOrder = m.m.map ? -3 : -2;
+                if (api.cullDecor && !contrast && ['joinery', 'finish', 'contacts', 'fillet'].includes(m.group) && m.b.i.length > 36000) {
+                    partition(mesh);
+                    continue;
+                }
+                root.add(mesh); m.mesh = mesh;
+            }
+        }
         for (const m of Object.values(glows)) { const mesh = m.b.mesh(THREE, m.m); if (mesh) root.add(mesh); }
         if (hcDark) { const mesh = hcDark.b.mesh(THREE, hcDark.m); if (mesh) root.add(mesh); }
 
         return {
+            cullDecor: (eye, far) => {
+                for (const m of details) {
+                    const b = m.geometry.boundingSphere;
+                    m.visible = b.center.distanceToSquared(eye) <= (far + b.radius) ** 2;
+                }
+            },
             /** The light where a cut-out stands (it is tinted by it). */
             light: function (x, y, z) {
                 const ck = key(Math.floor(x / CELL), Math.floor(z / CELL));

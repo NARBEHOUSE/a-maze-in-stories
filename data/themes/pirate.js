@@ -177,19 +177,21 @@ NMM.Themes.pirate = {
                 outdoor: true, border: { style: 'rail', wall: 'a' }, floor: 'shallows', fog: '#f0d7a8', sun: '#fff0d0', sky: '#9fd3f2', ground: '#7a5a3a', particles: null,
                 // The maze kit (js/render/kit.js): Harbour alleys between weathered warehouses on quay-stone footings, cobbled yards, harbour lamps.
                 kit: {
+                    atmosphere: { fill: '#8cbeef', pool: '#ffca78', strength: 0.52, scale: 0.68, skyTint: '#e0f1ff', horizonHeight: 0.092 },
+                    finish: { edge: 'rope', inlay: 'rose', accent: '#dbad67' },
                     // Quays and piers over the harbour (plenty of open water in view, and partly blocked areas where it
                     // makes sense, while the walk stays on set paths): beside every
                     // path lies open water behind a low quay-stone wall, or a warehouse with a roof (between two paths, on
                     // the inside of every corner, and about `sheds` of the rest, in runs). js/render/kit.js groundOf.
                     harbour: { sheds: 0.3, quay: 'pirate/mat-quaystone', roof: '#7c4a38', ridge: 'pirate/mat-beam' },
-                    overlook: { kind: 'rail', h: 1.05 }, outside: { ground: 'pirate/floor-shallows', y: -0.47, tile: 4, water: true },
+                    overlook: { style: 'bollard', kind: 'rail', h: 1.05 }, outside: { blend: { mat: 'pirate/floor-shallows', tile: 6.4, amount: 0.68 }, ground: 'pirate/floor-shallows', y: -0.47, tile: 4, water: true },
                     // out on the harbour (js/render/land.js): mooring piles, buoys, rowing boats tied up, a dinghy at anchor
-                    land: { sea: { dolphin: 3, pile: 3, buoy: 3, rowboat: 2, dinghy: 1.2 }, seaChance: 0.16, step: 5, wood: 'pirate/mat-beam', woodTint: '#c8b8a0' },
+                    land: { scene: 'harbour', sea: { dolphin: 3, pile: 3, buoy: 3, rowboat: 2, dinghy: 1.2 }, seaChance: 0.16, step: 5, wood: 'pirate/mat-beam', woodTint: '#c8b8a0' },
                     // The quay opens wide onto the harbour where your ship waits at the jetty (open water is kept clear
                     // beyond it), and you start on the landing jetty, the harbour behind you.
                     exit: 'open', beyond: { ground: 'pirate/floor-shallows', y: -0.45, groundTile: 4, jetty: 'pirate/mat-deckboards', side: 'pirate/mat-beam', len: 4.5, at: 5.2 },
                     start: 'open', startBeyond: { y: -0.45, jetty: 'pirate/mat-deckboards', side: 'pirate/mat-beam', len: 6 },
-                    wall: { mat: 'pirate/mat-warehouse', h: 3.4, tile: 2.2 },
+                    wall: { detail: 'quay', mat: 'pirate/mat-warehouse', h: 3.4, tile: 2.2 },
                     floor: { mat: 'pirate/floor-planks', tile: 2 },
                     plaza: { mat: 'pirate/floor-cobbles', tile: 2.5 },
                     trim: { mat: 'pirate/mat-quaystone', h: 0.35, d: 0.18, tile: 1.2 },
@@ -220,8 +222,10 @@ NMM.Themes.pirate = {
                 // The maze kit (js/render/kit.js): plank passages below deck, oak ribs and ceiling beams, hanging
                 // lanterns, crates and barrels.
                 kit: {
-                    overlook: { kind: 'window', sill: 1.25, top: 2.05 }, outside: { ground: 'pirate/floor-shallows', y: -2.6, tile: 4, view: 'pirate/sky-docks' },   // gun ports: the sea outside
-                    wall: { mat: 'pirate/mat-planks', h: 3.2, tile: 2 },
+                    atmosphere: { fill: '#7abde5', pool: '#ff9c48', strength: 0.28, scale: 0.63, skyTint: '#e8f4ff', horizon: '#eba77e', horizonHeight: 0.092 },
+                    finish: { edge: 'tar', inlay: 'hatch', vault: 'joists', accent: '#d69a54' },
+                    overlook: { style: 'cabin', kind: 'window', sill: 1.25, top: 2.05 }, outside: { scene: 'fleet', waterTint: true, blend: { mat: 'pirate/floor-shallows', tile: 7, amount: 0.55 }, ground: 'pirate/floor-shallows', y: -2.6, tile: 4, view: 'pirate/sky-docks' },   // gun ports: the sea outside
+                    wall: { detail: 'timber', mat: 'pirate/mat-planks', h: 3.2, tile: 2 },
                     ceiling: { mat: 'pirate/mat-planks', tile: 2 },
                     floor: { mat: 'pirate/mat-deckboards', tile: 2 },
                     plaza: { mat: 'pirate/mat-deckboards', tile: 2 },
@@ -253,17 +257,19 @@ NMM.Themes.pirate = {
                 outdoor: true, border: { style: 'hedge', wall: 'a' }, floor: 'leaves', fog: '#bfe6c0', sun: '#fff6d8', sky: '#a7e0b5', ground: '#2f5a2a', particles: 'fireflies',
                 // The maze kit (js/render/kit.js): Walls of jungle leaves on mossy temple kerbs, old stone clearings, tiki torches, broken pillars.
                 kit: {
+                    atmosphere: { fill: '#5cbfff', pool: '#ffeda0', strength: 0.88, scale: 1.25, skyTint: '#b8eaff', horizonHeight: 0.092 },
+                    finish: { edge: 'fronds', inlay: 'mosaic', accent: '#dfae60' },
                     // open clearings and thick jungle beside the paths (js/render/kit.js groundOf), bushes along its top
                     grounds: { share: 0.5, canopy: { r: 1.15, n: 4 }, dress: ['bush', 'bush', 'boulder', 'pillar'] },
                     // an island: the sea all round it, a beach down into it (or cliffs, below the old stone gate: js/render/kit.js)
                     island: { sea: -0.45, cliff: -4.6 },
-                    overlook: { kind: 'rail', h: 1.05 }, outside: { ground: 'pirate/floor-leaves', y: -0.03, tile: 3 },   // gaps in the hedge onto the jungle
+                    overlook: { style: 'bamboo', kind: 'rail', h: 1.05 }, outside: { blend: { mat: 'pirate/floor-mud', tile: 3.8, amount: 0.59 }, ground: 'pirate/floor-leaves', y: -0.03, tile: 3 },   // gaps in the hedge onto the jungle
                     // the land round it (js/render/land.js): ferns and big leaves in the clearings, palms along the top of
                     // the beach leaning out over the sand, little islands, sea stacks and rocks out in the bay
-                    land: { near: { fern: 4, bigleaf: 3, palm: 2, boulder: 1, stones: 1 }, nearChance: 0.45, shore: { palm: 6, bigleaf: 1, fern: 1 }, shoreChance: 0.6, sea: { islet: 3, stack: 2, searock: 3 }, seaChance: 0.32,
+                    land: { scene: 'rainforest', near: { fern: 4, bigleaf: 3, palm: 2, boulder: 1, stones: 1 }, nearChance: 0.45, shore: { palm: 6, bigleaf: 1, fern: 1 }, shoreChance: 0.6, sea: { islet: 3, stack: 2, searock: 3 }, seaChance: 0.32,
                         leaf: '#3c7d32', leaf2: '#4f9440', fern: '#4a8a36', fern2: '#3a7a30', stem: '#5a7a34', bark: '#7c6248', bark2: '#6e5640', rock: 'pirate/mat-searock', rockTint: '#c8c8b8', stone: 'pirate/mat-mossystone', bush: 'pirate/mat-jungle', sand: 'pirate/floor-sand', top: 'pirate/floor-leaves' },
                     exit: 'none',   // the stone gate is its own archway
-                    wall: { mat: 'pirate/mat-jungle', h: 3.3, tile: 2, hedge: true, ragged: 0.55 },
+                    wall: { detail: 'fronds', mat: 'pirate/mat-jungle', h: 3.3, tile: 2, hedge: true, ragged: 0.55 },
                     floor: { mat: 'pirate/floor-leaves', tile: 2 },
                     plaza: { mat: 'pirate/mat-ruinfloor', tile: 3 },
                     trim: { mat: 'pirate/mat-mossystone', h: 0.3, d: 0.2, tile: 1.2 },
@@ -291,9 +297,11 @@ NMM.Themes.pirate = {
                 outdoor: false, border: { style: 'rock', wall: 'a' }, floor: 'shallows', ceilingHeight: 5.2, fog: '#14283a', sun: '#9fd8ff', sky: '#0e1a26', ground: '#14283a', particles: 'drips',
                 // The maze kit (js/render/kit.js): Rough sea-cave tunnels with a rock roof and stalactites, sandy grottos, wall torches, glowing crystals.
                 kit: {
+                    atmosphere: { minerals: true, fill: '#2ddae9', pool: '#44e8ed', strength: 0.56, scale: 0.72 },
+                    finish: { edge: 'shingle', inlay: 'tide', vault: 'drip', accent: '#80dfe5' },
                     overlook: false,   // deep in the rock: no way to see out
                     exit: 'none',   // the cave mouth
-                    wall: { mat: 'pirate/mat-searock', h: 3.6, tile: 2.2, rough: 0.22 },
+                    wall: { detail: 'grotto', mat: 'pirate/mat-searock', h: 3.6, tile: 2.2, rough: 0.22 },
                     ceiling: { mat: 'pirate/mat-searock', tile: 2.2, rough: 0.35, stalactites: true },
                     floor: { mat: 'pirate/floor-rock', tile: 2 },
                     plaza: { mat: 'pirate/floor-sand', tile: 2 },
@@ -322,9 +330,11 @@ NMM.Themes.pirate = {
                 outdoor: false, border: { style: 'rock', wall: 'a' }, floor: 'coins', ceilingHeight: 4.4, fog: '#3a2a0e', sun: '#ffd27a', sky: '#2a2012', ground: '#3a2a0e', particles: 'sparkles',
                 // The maze kit (js/render/kit.js): Gold-veined rock tunnels, grottos heaped with coins, wall torches, glinting gold crystals.
                 kit: {
+                    atmosphere: { minerals: true, fill: '#a884d4', pool: '#ffad47', strength: 0.53, scale: 0.85 },
+                    finish: { edge: 'ore', inlay: 'rose', vault: 'drip', accent: '#ffd060' },
                     overlook: false,   // deep in the rock: no way to see out
                     exit: 'none',   // the chest stands against the end wall
-                    wall: { mat: 'pirate/mat-goldrock', h: 3.4, tile: 2.2, rough: 0.2 },
+                    wall: { detail: 'ore', mat: 'pirate/mat-goldrock', h: 3.4, tile: 2.2, rough: 0.2 },
                     ceiling: { mat: 'pirate/mat-goldrock', tile: 2.2, rough: 0.3, stalactites: true },
                     floor: { mat: 'pirate/floor-rock', tile: 2 },
                     plaza: { mat: 'pirate/floor-coins', tile: 2 },

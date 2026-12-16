@@ -162,15 +162,17 @@ NMM.Themes.castle = {
                 // The maze kit (js/render/kit.js): a moonlit hedge maze with gravel paths, stone kerbs, paved squares
                 // at the forks, lamp posts and potted topiary.
                 kit: {
+                    atmosphere: { fill: '#91c6ff', bounce: 0.32, pool: '#acbfff', strength: 0.43, scale: 0.77, skyTint: '#d6d3ff', horizonHeight: 0.092 },
+                    finish: { edge: 'leaf', inlay: 'garden', accent: '#dba459' },
                     // open lawns and clipped hedge blocks beside the paths (js/render/kit.js groundOf)
                     grounds: { share: 0.45, dress: ['bush', 'bush', 'topiary'], dressChance: 0.45 },
-                    overlook: { kind: 'rail', h: 1.05 }, outside: { ground: 'castle/floor-grass', y: -0.03, tile: 3 },   // low hedge: the castle grounds
+                    overlook: { style: 'baluster', kind: 'rail', h: 1.05 }, outside: { blend: { mat: 'castle/floor-leaves', tile: 3.8, amount: 0.42 }, ground: 'castle/floor-grass', y: -0.03, tile: 3 },   // low hedge: the castle grounds
                     // the castle grounds (js/render/land.js): dark oaks and cypresses, clipped hedges, urns of flowers on
                     // plinths, lamp posts lit along the lawns, rolling hills toward the haze
-                    land: { near: { bush: 3, cypress: 2, urn: 1 }, band: { tree: 4, cypress: 3, bush: 3, hedge: 1.2, urn: 0.8, lamppost: 0.7, boulder: 0.5 }, hills: { h: 3 }, dense: 0.45,
+                    land: { scene: 'gardens', near: { bush: 3, cypress: 2, urn: 1 }, band: { tree: 4, cypress: 3, bush: 3, hedge: 1.2, urn: 0.8, lamppost: 0.7, boulder: 0.5 }, hills: { h: 3 }, dense: 0.45,
                         crown: 'castle/mat-hedge', crownTint: '#c8d8c0', crownTint2: '#b0c4ac', bush: 'castle/mat-hedge', bushTint: '#d0e0c8', bushTint2: '#e0ecd8', bark: '#4a3a2c',
                         stone: 'castle/mat-stone', rock: 'castle/mat-stone', rockTint: '#b0b0b8', lamp: '#ffc27a', pool: '#ffd9a0', iron: '#26262c' },
-                    wall: { mat: 'castle/mat-hedge', h: 3.1, tile: 1.5, hedge: true },
+                    wall: { detail: 'ivy', mat: 'castle/mat-hedge', h: 3.1, tile: 1.5, hedge: true },
                     floor: { mat: 'castle/mat-gravel', tile: 1.5 },
                     plaza: { mat: 'castle/mat-paving', tile: 3 },
                     trim: { mat: 'castle/mat-stone', h: 0.2, d: 0.16, tile: 1 },
@@ -198,10 +200,12 @@ NMM.Themes.castle = {
                 outdoor: false, border: { style: 'shelf', wall: 'a' }, floor: 'floorboards', ceilingHeight: 4.6, fog: '#3a2618', sun: '#ffd9a0', sky: '#2a1a10', ground: '#3a2618', particles: 'motes',
                 // The maze kit (js/render/kit.js): Aisles of tall bookcases under beamed ceilings, rugs in the reading rooms, hanging lamps, tables of books.
                 kit: {
-                    overlook: { kind: 'window', sill: 1.0, top: 2.6 }, outside: { ground: 'castle/floor-grass', y: -7, tile: 5, view: 'castle/sky-courtyard' },   // tall windows over the grounds
+                    atmosphere: { fill: '#919de4', pool: '#ffb75a', strength: 0.33, scale: 0.52, skyTint: '#d0c4ff', horizon: '#716399', horizonHeight: 0.092 },
+                    finish: { edge: 'bind', inlay: 'rug', vault: 'coffer', accent: '#c89758' },
+                    overlook: { style: 'tracery', kind: 'window', sill: 1.0, top: 2.6 }, outside: { scene: 'citadel', ground: 'castle/floor-grass', y: -7, tile: 5, view: 'castle/sky-courtyard' },   // tall windows over the grounds
                     // (books only along runs of shelving: a stack's ends and the stubs between corners are panelled,
                     // about one bay in five is plain panelling, posts at the corners, a cornice along the top)
-                    wall: { mat: 'castle/mat-bookshelf', h: 3.4, tile: 2.6, ends: { mat: 'castle/mat-wainscot', tile: [1.8, 3.4] }, mix: { mat: 'castle/mat-wainscot', tile: [1.8, 3.4], share: 0.2 } },
+                    wall: { detail: 'stacks', mat: 'castle/mat-bookshelf', h: 3.4, tile: 2.6, ends: { mat: 'castle/mat-wainscot', tile: [1.8, 3.4] }, mix: { mat: 'castle/mat-wainscot', tile: [1.8, 3.4], share: 0.2 } },
                     posts: { mat: 'castle/mat-darkwood', w: 0.18 },
                     cornice: { mat: 'castle/mat-darkwood', h: 0.16, d: 0.07 },
                     ceiling: { mat: 'castle/ceil-library', tile: 4 },
@@ -235,14 +239,16 @@ NMM.Themes.castle = {
                 outdoor: false, border: { style: 'rope', wall: 'a' }, floor: 'marble', ceilingHeight: 5.6, fog: '#3a1a2a', sun: '#ffe0c0', sky: '#2a1420', ground: '#3a1a2a', particles: 'motes',
                 // The maze kit (js/render/kit.js): Red damask halls over oak panelling, marble pilasters, portraits in gilt frames, candle sconces.
                 kit: {
-                    overlook: { kind: 'window', sill: 0.9, top: 3.0 }, outside: { ground: 'castle/floor-grass', y: -7, tile: 5, view: 'castle/sky-courtyard' },   // tall windows over the grounds
-                    wall: { mat: 'castle/mat-damask', h: 3.8, tile: 1.5 },
+                    atmosphere: { fill: '#899ae8', pool: '#ffb266', strength: 0.27, scale: 0.58, skyTint: '#e5d5ff', horizon: '#716399', horizonHeight: 0.092 },
+                    finish: { edge: 'bind', inlay: 'rug', vault: 'gilt', accent: '#deb673' },
+                    overlook: { style: 'tracery', kind: 'window', sill: 0.9, top: 3.0 }, outside: { scene: 'citadel', ground: 'castle/floor-grass', y: -7, tile: 5, view: 'castle/sky-courtyard' },   // tall windows over the grounds
+                    wall: { detail: 'gilt', mat: 'castle/mat-damask', h: 3.8, tile: 1.5 },
                     dado: { mat: 'castle/mat-wainscot', h: 1.1, tile: [2.4, 1.1], rail: 'castle/mat-darkwood' },
                     ceiling: { mat: 'castle/ceil-portrait', tile: 4 },
                     floor: { mat: 'castle/floor-marble', tile: 2 },
                     plaza: { mat: 'castle/mat-marble', tile: 1.5 },
                     trim: { mat: 'castle/mat-darkwood', h: 0.2, d: 0.05, tile: 1 },
-                    ribs: { mat: 'castle/mat-marble', at: 'ends', w: 0.34, d: 0.1, tile: 1.5 },
+                    ribs: { fillet: '#e8ae49', mat: 'castle/mat-marble', at: 'ends', w: 0.34, d: 0.1, tile: 1.5 },
                     // (the paintings in the frames, a different one in every frame in sight: js/render/kit.js pickPainting.
                     // The first four, square; then 35 of the castle's cast in new poses, clothes and shapes:
                     // tools/art-jobs.cjs PORTRAITS. A painting that has to go is `skip: [cell]`, its redo a new sheet.)
@@ -281,8 +287,10 @@ NMM.Themes.castle = {
                 outdoor: false, border: { style: 'stone', wall: 'a' }, floor: 'flagstones', ceilingHeight: 4.6, fog: '#1e2a24', sun: '#ffb070', sky: '#141a16', ground: '#1e2a24', particles: 'embers',
                 // The maze kit (js/render/kit.js): Rough stone passages under heavy beams, torches in iron brackets, barrels and crates.
                 kit: {
-                    overlook: { kind: 'window', sill: 1.75, top: 2.45, bars: true }, outside: { ground: 'castle/floor-grass', y: 1.72, tile: 3, view: 'castle/sky-courtyard' },   // barred windows at grass level
-                    wall: { mat: 'castle/mat-dungeonstone', h: 3.2, tile: 2, rough: 0.07 },
+                    atmosphere: { fill: '#529fc3', pool: '#79c9bb', strength: 0.26, scale: 0.57, skyTint: '#c3d9ff', horizon: '#625983', horizonHeight: 0.092 },
+                    finish: { edge: 'crack', inlay: 'drain', vault: 'vault', accent: '#998775' },
+                    overlook: { style: 'grille', kind: 'window', sill: 1.75, top: 2.45, bars: true }, outside: { scene: 'wildwood', ground: 'castle/floor-grass', y: 1.72, tile: 3, view: 'castle/sky-courtyard' },   // barred windows at grass level
+                    wall: { detail: 'masonry', mat: 'castle/mat-dungeonstone', h: 3.2, tile: 2, rough: 0.07 },
                     ceiling: { mat: 'castle/ceil-dungeon', tile: 4 },
                     floor: { mat: 'castle/floor-flagstones', tile: 2 },
                     plaza: { mat: 'castle/floor-flagstones', tile: 2.5 },
@@ -311,8 +319,10 @@ NMM.Themes.castle = {
                 outdoor: true, border: { style: 'stone', wall: 'a' }, floor: 'flagstones', fog: '#2a3a6a', sun: '#d8e4ff', sky: '#1a2450', ground: '#2a3050', particles: 'stars',
                 // The maze kit (js/render/kit.js): Battlemented walls of pale tower stone under the moon, flagstone landings, torches.
                 kit: {
-                    overlook: { kind: 'rail', h: 1.05 }, outside: { ground: 'castle/floor-grass', y: -9, tile: 6 },   // the battlements: the grounds far below
-                    wall: { mat: 'castle/mat-towerstone', h: 3.0, tile: 2 },
+                    atmosphere: { fill: '#6da7ff', pool: '#89bcff', strength: 0.41, scale: 0.49, skyTint: '#b4d6ff', horizonHeight: 0.092 },
+                    finish: { edge: 'crack', inlay: 'rose', accent: '#b7cfee' },
+                    overlook: { style: 'baluster', kind: 'rail', h: 1.05 }, outside: { scene: 'citadel', ground: 'castle/floor-grass', y: -9, tile: 6 },   // the battlements: the grounds far below
+                    wall: { detail: 'heraldry', mat: 'castle/mat-towerstone', h: 3.0, tile: 2 },
                     room: { ceil: 'castle/ceil-library', light: 'lantern' },     // its rooms (the wizard's study): beamed, lantern-lit
                     floor: { mat: 'castle/floor-flagstones', tile: 2 },
                     plaza: { mat: 'castle/floor-flagstones', tile: 2.5 },

@@ -157,15 +157,17 @@ NMM.Themes.space = {
                 outdoor: true, border: { style: 'barrier', wall: 'b' }, floor: 'reddust', fog: '#f2c9a0', sun: '#fff1dc', sky: '#ffcf9e', ground: '#8a5a3a', particles: 'dust',
                 // The maze kit (js/render/kit.js): Lanes between stacked shipping containers, hazard-striped barriers, concrete pads, floodlights.
                 kit: {
+                    atmosphere: { fill: '#5281d7', pool: '#ffcc7c', strength: 0.35, scale: 0.41, skyTint: '#ffdac3', horizonHeight: 0.092 },
+                    finish: { edge: 'paint', inlay: 'pad', accent: '#f8ad55' },
                     // the open launch field and stacks of containers beside the paths (js/render/kit.js groundOf)
                     grounds: { share: 0.45, dress: ['crates', 'barrels', 'cones'], dressChance: 0.35 },
-                    overlook: { kind: 'rail', h: 1.1 }, outside: { ground: 'space/floor-reddust', y: -0.03, tile: 4 },   // low barriers: the launch site beyond
+                    overlook: { style: 'guard', kind: 'rail', h: 1.1 }, outside: { blend: { mat: 'space/floor-gravel', tile: 3.3, amount: 0.52 }, ground: 'space/floor-reddust', y: -0.03, tile: 4 },   // low barriers: the launch site beyond
                     // the launch field round it (js/render/land.js): desert scrub and red rocks, fences, fuel tanks and
                     // floodlight masts, mesas and low red hills toward the haze (no radar dishes: the radar is a landmark)
-                    land: { near: { scrub: 4, stones: 2, boulder: 1 }, band: { scrub: 6, boulder: 3, stones: 3, slab: 0.8, fence: 1, tank: 0.6, mast: 0.6 }, far: { mesa: 1 }, hills: { h: 3.2 }, dense: 0.42,
+                    land: { scene: 'spaceport', near: { scrub: 4, stones: 2, boulder: 1 }, band: { scrub: 6, boulder: 3, stones: 3, slab: 0.8, fence: 1, tank: 0.6, mast: 0.6 }, far: { mesa: 1 }, hills: { h: 3.2 }, dense: 0.42,
                         rock: 'space/mat-asteroid', rockTint: '#f0a070', rockTopTex: 'space/floor-reddust', rockTopTint: '#d8a080', scrub: '#7a7a42', scrub2: '#8a6a3c', concrete: 'space/floor-concrete', metal: 'space/mat-metal', stripe: '#d8692c' },
                     exit: 'open', beyond: { ground: 'space/floor-concrete', y: -0.06, groundTile: 4, len: 6, at: 6 },   // out onto the pad where your rocket stands
-                    wall: { mat: 'space/mat-container', h: 5.0, tile: 2.5 },
+                    wall: { detail: 'freight', mat: 'space/mat-container', h: 5.0, tile: 2.5 },
                     // its rooms (mission control, the clean room): a container fitted out inside, panelled, a ceiling of lights
                     room: { wall: 'space/mat-panels', wallTile: 3.2, ceil: 'space/ceil-station', light: 'panel', h: 3.0 },
                     floor: { mat: 'space/floor-concrete', tile: 2 },
@@ -196,8 +198,10 @@ NMM.Themes.space = {
                 outdoor: false, border: { style: 'rail', wall: 'a' }, floor: 'glass', ceilingHeight: 4.4, fog: '#1c2a44', sun: '#dff3ff', sky: '#0b1426', ground: '#1c2a44', particles: 'motes',
                 // The maze kit (js/render/kit.js): White padded corridors framed in metal, light panels in the ceiling, supply crates and plants.
                 kit: {
-                    overlook: { kind: 'window', sill: 0.7, top: 2.6 }, outside: { view: 'space/sky-asteroids' },   // big windows onto space
-                    wall: { mat: 'space/mat-panels', h: 3.0, tile: 3.2 },
+                    atmosphere: { fill: '#479bff', pool: '#4ac3ff', strength: 0.4, scale: 0.48, skyTint: '#b6d3ff', lowerSky: true },
+                    finish: { edge: 'seam', inlay: 'hub', vault: 'duct', accent: '#64d6ed' },
+                    overlook: { style: 'bulkhead', kind: 'window', sill: 0.7, top: 2.6 }, outside: { scene: 'orbit', view: 'space/sky-asteroids' },   // big windows onto space
+                    wall: { detail: 'conduit', mat: 'space/mat-panels', h: 3.0, tile: 3.2 },
                     ceiling: { mat: 'space/mat-panels', tile: 3.2 },
                     floor: { mat: 'space/floor-grating', tile: 2 },
                     plaza: { mat: 'space/floor-mat', tile: 2 },
@@ -228,15 +232,17 @@ NMM.Themes.space = {
                 outdoor: true, border: { style: 'rock', wall: 'a' }, floor: 'moondust', fog: '#1a1430', sun: '#cfd8ff', sky: '#140f2a', ground: '#2a2440', particles: 'stars',
                 // The maze kit (js/render/kit.js): Rock trenches open to the stars, held up by metal mine props, mining lamps, blue crystals.
                 kit: {
+                    atmosphere: { fill: '#5ccbea', pool: '#cd99ff', strength: 0.4, scale: 0.59, skyTint: '#cbddff', horizonHeight: 0.052 },
+                    finish: { edge: 'shingle', inlay: 'pad', accent: '#94d6f6' },
                     // the open crater floor and rock beside the paths (js/render/kit.js groundOf), boulders along its top
                     grounds: { share: 0.5, canopy: { r: 0.9, n: 3 }, dress: ['boulder', 'boulder', 'crystals'] },
-                    overlook: { kind: 'rail', h: 1.05 }, outside: { ground: 'space/floor-moondust', y: -0.03, tile: 4 },   // low rock: the asteroid's surface beyond
+                    overlook: { style: 'cable', kind: 'rail', h: 1.05 }, outside: { blend: { mat: 'space/floor-rock', tile: 6.5, amount: 0.77 }, ground: 'space/floor-moondust', y: -0.03, tile: 4 },   // low rock: the asteroid's surface beyond
                     // the asteroid's surface (js/render/land.js): boulders, craters, rock spires, small glowing crystals
                     // (never tall: the singing crystals are a landmark), ridges toward the haze
-                    land: { near: { stones: 3, boulder: 2, crystals: 1 }, band: { boulder: 4, stones: 3, crater: 3, spire: 1.4, crystals: 0.8 }, hills: { h: 3.6, at: 0.45 }, dense: 0.45,
+                    land: { scene: 'badlands', near: { stones: 3, boulder: 2, crystals: 1 }, band: { boulder: 4, stones: 3, crater: 3, spire: 1.4, crystals: 0.8 }, hills: { h: 3.6, at: 0.45 }, dense: 0.45,
                         rock: 'space/mat-asteroid', glow: '#8fe8ff', glow2: '#bff4ff' },
                     exit: 'open', beyond: { ground: 'space/floor-moondust', y: -0.06, groundTile: 4, len: 5, at: 5 },  // out onto the rock where the escape pod waits
-                    wall: { mat: 'space/mat-asteroid', h: 3.4, tile: 2.2, rough: 0.16, ragged: 0.45 },
+                    wall: { detail: 'geode', mat: 'space/mat-asteroid', h: 3.4, tile: 2.2, rough: 0.16, ragged: 0.45 },
                     floor: { mat: 'space/floor-moondust', tile: 2 },
                     plaza: { mat: 'space/floor-moondust', tile: 2.5 },
                     ribs: { mat: 'space/mat-metal', every: 2, w: 0.22, d: 0.3, tile: 1 },
@@ -265,18 +271,20 @@ NMM.Themes.space = {
                 outdoor: true, border: { style: 'stone', wall: 'a' }, floor: 'moss', fog: '#5a3d7a', sun: '#ffe6ff', sky: '#7a5ab0', ground: '#3a2a50', particles: 'fireflies',
                 // The maze kit (js/render/kit.js): Carved alien stone walls, hexagon-paved plazas, glowing orb posts, broken columns, pink crystals.
                 kit: {
+                    atmosphere: { fill: '#48e9ef', pool: '#fb84cb', strength: 0.43, scale: 0.7, skyTint: '#ffe4f8', horizonHeight: 0.092 },
+                    finish: { edge: 'bloom', inlay: 'mosaic', accent: '#dc98ec' },
                     // open mossy courts and blocks of ruined stone beside the paths (js/render/kit.js groundOf)
                     grounds: { share: 0.5, dress: ['pillar', 'pillar', 'crystals', 'boulder'] },
-                    overlook: { kind: 'rail', h: 1.05 }, outside: { ground: 'space/floor-moss', y: -0.03, tile: 4 },   // broken walls: the alien valley beyond
+                    overlook: { style: 'inlay', kind: 'rail', h: 1.05 }, outside: { blend: { mat: 'space/floor-gravel', tile: 4.6, amount: 0.35 }, ground: 'space/floor-moss', y: -0.03, tile: 4 },   // broken walls: the alien valley beyond
                     // the alien valley (js/render/land.js): glowing curly plants, giant mushrooms, broken columns and bits of
                     // old wall, mossy rocks, small pink crystals, rolling hills toward the haze
-                    land: { near: { alienplant: 4, stones: 2, crystals: 1, column: 1 }, band: { alienplant: 3, mushroom: 3, column: 2, ruin: 1.2, boulder: 2, crystals: 0.8 }, hills: { h: 3 }, dense: 0.38,
+                    land: { scene: 'sanctuary', near: { alienplant: 4, stones: 2, crystals: 1, column: 1 }, band: { alienplant: 3, mushroom: 3, column: 2, ruin: 1.2, boulder: 2, crystals: 0.8 }, hills: { h: 3 }, dense: 0.38,
                         stone: 'space/mat-alienstone', rock: 'space/mat-asteroid', rockTint: '#b89ad0', leaf: '#3fc8b0', leaf2: '#5a6ad8', stalk: '#3a7a8a', stem: '#d8d0e8', cap: '#c45ad8', cap2: '#6a7ae8', glow: '#ff8ae0', glow2: '#7ff0e0' },
                     exit: 'none',   // the portal is its own gateway
                     // built in 3D (js/render/world.js buildPortal), not its picture: a carved ring, its swirl turning;
                     // asleep, with no swirl, until its stone is set in it (data/errands.js exit.bar 'portal')
                     portal: { ring: 'space/mat-alienstone', glow: '#7ff0e0', stone: '#ff8ae0', dark: '#140c22', deep: '#1c2a5a' },
-                    wall: { mat: 'space/mat-alienstone', h: 3.2, tile: 2.4, ragged: 0.25 },
+                    wall: { detail: 'relic', mat: 'space/mat-alienstone', h: 3.2, tile: 2.4, ragged: 0.25 },
                     floor: { mat: 'space/floor-moss', tile: 2 },
                     plaza: { mat: 'space/mat-alienfloor', tile: 3 },
                     trim: { mat: 'space/mat-alienstone', h: 0.3, d: 0.16, tile: 1.2 },
@@ -304,15 +312,17 @@ NMM.Themes.space = {
                 outdoor: true, border: { style: 'hedge', wall: 'a' }, floor: 'lawn', fog: '#ffd9b0', sun: '#fff0d8', sky: '#ffbfa0', ground: '#4a7a3a', particles: 'butterflies',
                 // The maze kit (js/render/kit.js): A back-garden hedge maze at sunset: flowering privet, brick edging and patios, garden lamps.
                 kit: {
+                    atmosphere: { fill: '#83bbff', bounce: 0.12, pool: '#ffbb72', strength: 0.52, scale: 0.78, skyTint: '#cedfff', horizonHeight: 0.092 },
+                    finish: { edge: 'petals', inlay: 'garden', accent: '#f9ac72' },
                     // open lawns and clipped hedge blocks beside the paths (js/render/kit.js groundOf)
                     grounds: { share: 0.45, dress: ['bush'], dressChance: 0.45 },
-                    overlook: { kind: 'rail', h: 1.05 }, outside: { ground: 'space/floor-lawn', y: -0.03, tile: 3 },   // low hedge: the garden beyond
+                    overlook: { style: 'picket', kind: 'rail', h: 1.05 }, outside: { blend: { mat: 'space/floor-moss', tile: 3.9, amount: 0.46 }, ground: 'space/floor-lawn', y: -0.03, tile: 3 },   // low hedge: the garden beyond
                     // the gardens round it (js/render/land.js): leafy trees, shrubs, flowerbeds, hedges and picket fences,
                     // a garden shed or two; houses with lit windows and gentle hills toward the haze
-                    land: { near: { bush: 4, flowers: 3 }, band: { tree: 4, bush: 4, flowers: 2, hedge: 1.2, picket: 1.2, shed: 0.3 }, far: { house: 1 }, farChance: 0.4, hills: { h: 2.4 }, dense: 0.4,
+                    land: { scene: 'village', near: { bush: 4, flowers: 3 }, band: { tree: 4, bush: 4, flowers: 2, hedge: 1.2, picket: 1.2, shed: 0.3 }, far: { house: 1 }, farChance: 0.4, hills: { h: 2.4 }, dense: 0.4,
                         crown: 'space/mat-gardenhedge', crownTint: '#e8f0d0', crownTint2: '#c8e0b0', bush: 'space/mat-gardenhedge', bushTint: '#d8ecc0', bushTint2: '#f0f8d8', bark: '#6a5038',
                         wood: 'space/floor-boards', woodTint: '#c8b8a8', roof: '#8a4a3a', walls: ['#efe0c8', '#e0cfb0', '#cfdde6', '#f0d8c8'], brick: 'space/mat-bricks', door: '#4f7fa8' },
-                    wall: { mat: 'space/mat-gardenhedge', h: 3.0, tile: 1.5, hedge: true },
+                    wall: { detail: 'rose', mat: 'space/mat-gardenhedge', h: 3.0, tile: 1.5, hedge: true },
                     floor: { mat: 'space/floor-lawn', tile: 2 },
                     plaza: { mat: 'space/mat-bricks', tile: 2 },
                     trim: { mat: 'space/mat-bricks', h: 0.14, d: 0.14, tile: 1 },

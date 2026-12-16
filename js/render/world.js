@@ -506,7 +506,7 @@ NMM.World = (function () {
             tex: id => { const t = tex(id); if (t && waterFloor(id) && water.indexOf(t) < 0) water.push(t); return t; },
             clear: () => true, density: density(),      // (the graphics setting: how much land round the maze, js/render/land.js)
             halo: (x, y, z, s, color, fire) => halo(x, y, z, s * 0.7, color, fire),
-            grade: gradeNow,
+            grade: gradeNow, cullDecor: true,
             // (whether a hanging lantern swings here, hung by js/render/life.js on its own pivot: the ship's hold)
             swayLamp: (l, top) => !!(NMM.Life && NMM.Life.swayLamp && NMM.Life.swayLamp(lv, l, top, contrast, calm)),
             // (a walk-in room seen through its doorway as it is now: main.js, { visit, item })
@@ -964,17 +964,30 @@ NMM.World = (function () {
         const t = tex(id || tid + '/sky-' + lv.area);
         if (!t) return;
         t.wrapT = THREE.ClampToEdgeWrapping;
-        const R = 360, geo = new THREE.SphereGeometry(R, 48, 20, 0, Math.PI * 2, 0, Math.PI * 0.62);
+        const air = area.look.kit && area.look.kit.atmosphere;
+        const lower = air && air.lowerSky;
+        const R = 360, geo = new THREE.SphereGeometry(R, 48, lower ? 32 : 20, 0, Math.PI * 2, 0, Math.PI * (lower ? 1 : .62));
         const pos = geo.attributes.position, uv = geo.attributes.uv;
+        const tint = air && new THREE.Color(air.skyTint || '#ffffff'), colors = [];
+        const key = air && area.look.kit.light && area.look.kit.light.sun;
+        const dir = key && new THREE.Vector3(...key.dir).normalize();
         // The panorama runs from 8 degrees below the horizon to straight overhead: the painting fills it up to 38
         // degrees and tools/cut.py sky_extend carries its sky on above (on an upright phone the tall view looked above
         // the painting, where its top row was stretched up into streaks).
         const lo = -8 * Math.PI / 180, hi = 90 * Math.PI / 180;
         for (let i = 0; i < pos.count; i++) {
             const el = Math.asin(Math.max(-1, Math.min(1, pos.getY(i) / R)));
-            uv.setXY(i, uv.getX(i) * 3, Math.max(0, Math.min(1, (el - lo) / (hi - lo))));
+            const altitude = lower ? .81 * el + .19 : el;
+            uv.setXY(i, uv.getX(i) * 3, Math.max(0, Math.min(1, (altitude - lo) / (hi - lo))));
+            if (air) {
+                const lit = dir ? Math.pow(Math.max(0, (pos.getX(i) * dir.x + pos.getY(i) * dir.y + pos.getZ(i) * dir.z) / R), 8) : 0;
+                const high = Math.max(0, Math.min(1, el * 1.45));
+                const k = lower && el < -.12 ? .12 + .88 * Math.exp((el + .12) * 5) : 1;
+                colors.push(k * (1 + (tint.r - 1) * high + lit * .27), k * (1 + (tint.g - 1) * high + lit * .18), k * (1 + (tint.b - 1) * high + lit * .09));
+            }
         }
-        const dome = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false, depthWrite: false }));
+        if (air) geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+        const dome = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: t, vertexColors: !!air, side: THREE.BackSide, fog: false, depthWrite: false }));
         // (tinted by the time of day: js/render/life.js; the sky seen through windows by the time outside)
         if (gradeNow) { const s = id ? gradeNow.view : gradeNow.sky; dome.material.color.setRGB(s[0], s[1], s[2]); }
         dome.position.set(lv.width * CELL / 2, EYE - 6, lv.height * CELL / 2);
@@ -984,11 +997,10 @@ NMM.World = (function () {
         // few degrees above the horizon. The ground fades into the haze with distance (each outdoor place's haze is its
         // painted sky's own haze under the horizon: data/themes/*.js), so where the far ground stops there is no line
         // and no flat band of another colour under the painted hills (the ground outside a maze never looks like a
-        // void, in every maze). Not for the sky seen through windows.
-        const c = !id && scene.fog && typeof document !== 'undefined' && document.createElement ? document.createElement('canvas') : null;
+        const c = (!id || (air && air.horizon)) && scene.fog && typeof document !== 'undefined' && document.createElement ? document.createElement('canvas') : null;
         const g = c && c.getContext ? (c.width = 4, c.height = 64, c.getContext('2d')) : null;
         if (g && g.createLinearGradient) {
-            const R2 = 300, yB = -40, y1 = EYE - 0.012 * R2, yT = EYE + 0.06 * R2, f1 = 1 - (y1 - yB) / (yT - yB);
+            const R2 = 300, yB = -40, y1 = EYE - 0.012 * R2, yT = EYE + (air && air.horizonHeight || .06) * R2, f1 = 1 - (y1 - yB) / (yT - yB);
             const grd = g.createLinearGradient(0, 0, 0, 64);
             // (down the canvas: the band's top, clear, to the horizon and below it, solid)
             grd.addColorStop(0, 'rgba(255,255,255,0)');
@@ -999,6 +1011,8 @@ NMM.World = (function () {
             g.fillRect(0, 0, 4, 64);
             const band = new THREE.Mesh(new THREE.CylinderGeometry(R2, R2, yT - yB, 48, 1, true), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: scene.fog.color.clone(), transparent: true, side: THREE.BackSide, fog: false, depthWrite: false }));
             band.position.set(lv.width * CELL / 2, (yB + yT) / 2, lv.height * CELL / 2);
+            if (id && air && air.horizon) band.material.color.set(air.horizon);
+            band.material.map.userData.own = true;
             band.renderOrder = -4;
             root.add(band);
         }
@@ -2837,7 +2851,11 @@ NMM.World = (function () {
      */
     let roomScene = null;
     function setInterior(s) { roomScene = s || null; }
-    function render() { if (renderer && (roomScene || root)) renderer.render(roomScene || scene, camera); }
+    function render() {
+        if (!renderer || !(roomScene || root)) return;
+        if (!roomScene && kitInfo && kitInfo.cullDecor && scene.fog) kitInfo.cullDecor(camera.position, scene.fog.far);
+        renderer.render(roomScene || scene, camera);
+    }
     /** Where on the screen (CSS pixels { x, y }) a point { x, y, z } of the scene drawn now is: null out of view. */
     function project(p) {
         if (!camera || !renderer || !renderer.domElement || !p) return null;
