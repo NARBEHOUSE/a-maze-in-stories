@@ -371,7 +371,7 @@ NMM.UI = (function () {
 
         applyLook();
         if (window.NarbeVoiceManager && window.NarbeVoiceManager.onSettingsChange) window.NarbeVoiceManager.onSettingsChange(() => { if (screen === 'settings') { renderSettings(); NMM.Input.refresh(false); } });
-        if (window.NarbeScanManager && window.NarbeScanManager.subscribe) window.NarbeScanManager.subscribe(() => { if (screen === 'settings') renderSettings(); if (screen === 'help') renderHelp(true); });
+        if (window.NarbeScanManager && window.NarbeScanManager.subscribe) window.NarbeScanManager.subscribe(() => { if (screen === 'settings') { renderSettings(); NMM.Input.refresh(false); } if (screen === 'help') renderHelp(true); });
     }
 
     function applyLook() {
@@ -980,7 +980,7 @@ NMM.UI = (function () {
                 'At the way out, choose *Go On*, or *Turn Around* to keep exploring.'] },
             { name: 'Map and Switches', demo: 'map', lines: [
                 'Choose *Pause* while you walk. *Peek Map* shows where you are: in *Explore* it fills in as you walk, and in *Guided* it shows the whole maze. *Items* shows what you carry.',
-                autoOn() ? 'The highlight moves by itself. [Enter] chooses.' : 'Tap [Space] to move the highlight, and hold [Space] to go back. [Enter] chooses.'] }
+                window.NarbeSwitchInput.menuHint()] }
         ];
     }
     /**
@@ -1114,7 +1114,7 @@ NMM.UI = (function () {
                 after: () => s.get('highlightStyle') === 'full' ? 'Highlight style, block. The whole button fills with colour.' : 'Highlight style, bold band. A thick band goes around the button.' },
             { id: 'auto', label: 'Auto Scan', value: () => autoOn() ? 'On — One Switch' : 'Off — Two Switches',
                 action: () => { try { sm().toggleAutoScan(); } catch (e) { /* none */ } },
-                after: () => autoOn() ? 'Auto scan on. One switch. The highlight moves by itself and Enter chooses.' : 'Auto scan off. Two switches. Space moves the highlight and Enter chooses.' },
+                after: () => window.NarbeSwitchInput.autoHint() },
             { id: 'speed', label: 'Scan Speed', value: speedLabel, action: () => { try { sm().cycleScanSpeed(); } catch (e) { /* none */ } }, after: () => 'Scan speed, ' + speedLabel() + '.' },
             { id: 'sound', label: 'Sound Effects', value: () => onOff(s.get('sound')), action: () => { s.toggle('sound'); NMM.Sound.sample(); },
                 after: () => s.get('sound') ? 'Sound effects on.' : 'Sound effects off.' },

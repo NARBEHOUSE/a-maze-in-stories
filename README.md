@@ -9,6 +9,10 @@ help people, and use what you find to get through. There are no points, and noth
 It uses Benny's Hub's shared scan, voice and sound scripts. To test it on your computer, serve it next to a copy of
 the Benny's Hub site rather than opening this folder on its own: on its own there is no speech, sound or scanning.
 
+## Hub switch controls
+
+Use **Scan** (Space by default) to move the highlight and **Select** (Enter) to choose. With **Auto Scan**, the highlight moves for you. In [Hub Settings](https://narbehouse.github.io/bennyshub/), you can change the buttons and choose whether a tap acts on press or on release. With **On Press** or hold shortcuts off, each tap acts once. To turn off Auto Scan in a game, select the same setting again to confirm.
+
 ## License and sharing
 
 NARBE A Maze In Stories is **free to play and source-available**, under the
