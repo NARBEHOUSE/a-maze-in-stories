@@ -4,3 +4,7 @@ desktop.ini
 .DS_Store
 __pycache__/
 *.pyc
+
+# Local preview and Pages output.
+/offline.json
+/_site/
