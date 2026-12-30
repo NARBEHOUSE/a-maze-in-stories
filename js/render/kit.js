@@ -1210,16 +1210,23 @@ NMM.Kit = (function () {
         // the walkway wraps round ('convex': relief pinches in to meet it exactly; on rock and hedge the shading rounds
         // it), turns into a corner of the walkway ('concave': both walls lean out into it together, a rounded cove),
         // or meets several walls at once ('amb': pinched).
+        // A tall wall beside a low one is where the block behind it ends, and its outside wall starts at that very point:
+        // both are pinched there. (The tall wall's end went on bulging as if the low one carried it on: a slit beside it
+        // showed the sky and other paths through the hedge.) Outside walls (not a face of any path) are pinched always.
         const ptKey = (x, z) => x.toFixed(3) + ',' + z.toFixed(3);
         const endsAt = new Map();
-        for (const sh of shapes.values()) for (const f of sh.faces) for (const q of [[f[0], f[1]], [f[2], f[3]]]) { const k = ptKey(q[0], q[1]); if (!endsAt.has(k)) endsAt.set(k, []); endsAt.get(k).push([f[4], f[5]]); }
-        /** The end of a wall with normal n at (x, z); (ox, oz) points along the wall out past this end. */
-        function endType(x, z, nx, nz, ox, oz) {
+        for (const sh of shapes.values()) for (const f of sh.faces) for (const q of [[f[0], f[1]], [f[2], f[3]]]) { const k = ptKey(q[0], q[1]); if (!endsAt.has(k)) endsAt.set(k, []); endsAt.get(k).push([f[4], f[5], f]); }
+        const isLow = new Map();         // each path wall -> it is a low one (a rail, or a piece that carries a rail on)
+        /** The end of a wall with normal n at (x, z); (ox, oz) points along the wall out past this end. (f: the wall
+         *  itself, for its surface; kerbs and posts, which go by the plan alone, leave it out.) */
+        function endType(x, z, nx, nz, ox, oz, f) {
+            if (f && !isLow.has(f)) return { type: 'amb' };
             const others = (endsAt.get(ptKey(x, z)) || []).slice();
-            const me = others.findIndex(n => n[0] === nx && n[1] === nz);
+            const me = others.findIndex(n => (f ? n[2] === f : n[0] === nx && n[1] === nz));
             if (me >= 0) others.splice(me, 1);
             if (others.length !== 1) return { type: 'amb' };
             const o = others[0];
+            if (f && isLow.get(o[2]) !== isLow.get(f)) return { type: 'amb' };
             if (o[0] === nx && o[1] === nz) return { type: 'cont' };
             return { type: ox * o[0] + oz * o[1] > 0 ? 'convex' : 'concave', n: o };
         }
@@ -1246,7 +1253,7 @@ NMM.Kit = (function () {
             if (len < 1e-3 || yb - ya < 1e-3) return;
             const tx = (bx - ax) / len, tz = (bz - az) / len, shaped = hedge || rough > 0;
             const tu = Array.isArray(tile) ? tile[0] : tile, tv = Array.isArray(tile) ? tile[1] : tile;   // [across, up]
-            const EA = endType(ax, az, nx, nz, -tx, -tz), EB = endType(bx, bz, nx, nz, tx, tz);
+            const EA = endType(ax, az, nx, nz, -tx, -tz, f), EB = endType(bx, bz, nx, nz, tx, tz, f);
             // Pinched ends come to 0; the other end must keep its exact value (even on a piece shorter than the blend).
             const pin = e => e.type === 'convex' || e.type === 'amb';
             const RP = rough ? 0.5 : 0.35, rA = pin(EB) ? RP : Math.min(RP, len), rB = pin(EA) ? RP : Math.min(RP, len);
@@ -1335,13 +1342,14 @@ NMM.Kit = (function () {
         if (seen) { if (endsM) endsM.m.side = THREE.DoubleSide; if (mixM) mixM.m.side = THREE.DoubleSide; }
         const faceKind = new Map(), facesAtPt = new Map();
         for (const sh of shapes.values()) for (const f of sh.faces) for (const q of [[f[0], f[1]], [f[2], f[3]]]) { const pk = ptKey(q[0], q[1]); if (!facesAtPt.has(pk)) facesAtPt.set(pk, []); facesAtPt.get(pk).push(f); }
+        for (const [k, sh] of shapes) for (const f of sh.faces) { const ov = overlookOf(k, f); isLow.set(f, ov ? OV.kind === 'rail' : railReturn(k, f)); }
         if (endsM || mixM) for (const [k, sh] of shapes) {
             if (ownWall(k)) continue;
             for (const f of sh.faces) {
                 const [ax, az, bx, bz, nx, nz] = f, len = Math.hypot(bx - ax, bz - az);
                 if (len < 1e-3) continue;
                 const tx = (bx - ax) / len, tz = (bz - az) / len;
-                const EA = endType(ax, az, nx, nz, -tx, -tz), EB = endType(bx, bz, nx, nz, tx, tz);
+                const EA = endType(ax, az, nx, nz, -tx, -tz, f), EB = endType(bx, bz, nx, nz, tx, tz, f);
                 const ov = overlookOf(k, f);
                 if (endsM && len < (wallEnds.below || 1.0) && EA.type !== 'cont' && EB.type !== 'cont') faceKind.set(f, 'ends');
                 else if (mixM && ov && OV.kind !== 'rail') faceKind.set(f, 'mix');
@@ -2601,22 +2609,41 @@ NMM.Kit = (function () {
                 }
                 // Where it reaches into a path's wall and the corner beyond that path is open water, its end there is
                 // closed, from the end of the path's wall out to its own corner (else you see in past the path's wall).
+                // (and where that corner is another path's, with a low wall there to look in over: a fork's square stands
+                // 25 cm further out than the lane beside it, and that much of the block's side was open)
                 for (let s = 0; s < 4; s++) {
                     const n = cells.get(key(sx + DX[s], sy + DY[s]));
                     if (!n) continue;
                     const alongX = s === 0 || s === 2, line = s === 0 ? r[1] : s === 1 ? r[2] : s === 2 ? r[3] : r[0];
                     for (const t of [(s + 1) % 4, (s + 3) % 4]) {
                         const dk = key(sx + DX[s] + DX[t], sy + DY[s] + DY[t]);
-                        if (cells.has(dk) || isShed(dk)) continue;
+                        if (isShed(dk)) continue;
                         const wl = t === 0 ? n.y * CELL + n.c : t === 1 ? n.x * CELL + CELL - n.c : t === 2 ? n.y * CELL + CELL - n.c : n.x * CELL + n.c;
                         const edge = t === 0 ? r[1] : t === 1 ? r[2] : t === 2 ? r[3] : r[0];
                         const a = Math.min(wl, edge), b = Math.max(wl, edge);
                         if (b - a < 0.01) continue;
-                        const f = alongX ? [a, line, b, line, 0, s === 0 ? -1 : 1] : [line, a, line, b, s === 3 ? -1 : 1, 0];
-                        wallFrom(f, k, wallM, wallFoot, y0 + H, wt, false);    // (rows matching the maze walls they meet)
-                        if (dressOuterWall) dressOuterWall(f, k);
-                        if (tm && !rough) kerbs.push([f, wallFoot, k, true]);
-                        walls.push(f);
+                        // (beside another path: only where one of its walls at this corner is low, only what neither path has a
+                        // wall along already, and only where it shows; between tall walls it would stand out into the square)
+                        let left = [[a, b]];
+                        if (cells.has(dk)) {
+                            const by = shapes.get(key(n.x, n.y)).faces.concat(shapes.get(dk).faces), at = alongX ? [edge, line] : [line, edge];
+                            if (!by.some(w => isLow.get(w) && [0, 2].some(i => Math.abs(w[i] - at[0]) < 0.85 && Math.abs(w[i + 1] - at[1]) < 0.85))) continue;
+                            const out = line + (s === 0 || s === 3 ? -0.01 : 0.01);
+                            for (const w of by) {
+                                if (alongX ? Math.abs(w[1] - line) > 0.01 || Math.abs(w[3] - line) > 0.01 : Math.abs(w[0] - line) > 0.01 || Math.abs(w[2] - line) > 0.01) continue;
+                                const lo = alongX ? Math.min(w[0], w[2]) : Math.min(w[1], w[3]), hi = alongX ? Math.max(w[0], w[2]) : Math.max(w[1], w[3]);
+                                left = left.flatMap(([u, v]) => [[u, Math.min(v, lo)], [Math.max(u, hi), v]]);
+                            }
+                            left = left.filter(([u, v]) => v - u > 0.01 && !hiddenAt(alongX ? (u + v) / 2 : out, alongX ? out : (u + v) / 2));
+                        }
+                        for (const [u, v] of left) {
+                            const f = alongX ? [u, line, v, line, 0, s === 0 ? -1 : 1] : [line, u, line, v, s === 3 ? -1 : 1, 0];
+                            wallFrom(f, cells.has(dk) ? dk : k, wallM, wallFoot, y0 + H, wt, false);    // (lit by the lamps of the path it faces)
+                            // (beside another path its foot is left plain: the kerbs round it already reach over it)
+                            if (dressOuterWall && !cells.has(dk)) dressOuterWall(f, k);
+                            if (tm && !rough && !cells.has(dk)) kerbs.push([f, wallFoot, k, true]);
+                            walls.push(f);
+                        }
                     }
                 }
                 // A block (kit.grounds): flat on top, level with the walls, and (a jungle) bushes along it.
@@ -5467,7 +5494,10 @@ NMM.Kit = (function () {
             if (SELF_FRAMED[kind] || !(c > 0.05)) return;
             const jm = mat(kit.wall.mat, PLAIN.wall, 'end'), hw = endHW, v0 = -c + Math.min(c - 0.03, Math.max(0.03, rough + 0.02));
             // (their faces to the opening 5 mm back from the wall's own cut ends: in one plane, the two showed through each other)
-            for (const s of [-1, 1]) F.B(jm, s > 0 ? hw + 0.005 : -(2 - c) + 0.01, s > 0 ? 2 - c - 0.01 : -hw - 0.005, v0, -0.005, wallFoot, y0 + H, { tile: kit.wall.tile || 2 });
+            // (their other ends go into the block beside, as far as they stand back from the wall's face and a little more:
+            // 1 cm short of it was a slit of sky, seen over a low wall)
+            const on = 2 + v0 + 0.02;
+            for (const s of [-1, 1]) F.B(jm, s > 0 ? hw + 0.005 : -on, s > 0 ? on : -hw - 0.005, v0, -0.005, wallFoot, y0 + H, { tile: kit.wall.tile || 2 });
         };
         // Where your feet go walking out through a way in or out, and back in through it (world.js walkOut / walkIn;
         // Turn Around at a start takes you back the way you came, for example back across the beach to the ship;

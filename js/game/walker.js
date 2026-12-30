@@ -293,10 +293,11 @@ NMM.Walker = (function () {
 
         function legPoints(l) {
             const pts = smoothPath(l.cells).slice(1);                 // (the first point is where the leg starts)
-            const k = key(l.end.x, l.end.y);
-            if (k === M.exitK || M.ways(l.end).length === 1) stopShort(pts, centre(l.cells[l.cells.length - 2]));
+            if (stopsShort(l.end)) stopShort(pts, centre(l.cells[l.cells.length - 2]));
             return pts;
         }
+        /** The walk stops a little before the middle of this stop: a character, the treasure or the way out is there. */
+        function stopsShort(c) { return key(c.x, c.y) === M.exitK || M.ways(c).length === 1; }
         function walkLeg(l, faceFirst) {
             queue = (faceFirst != null ? [{ face: faceFirst }] : []).concat([{ move: legPoints(l) }, { face: dirYaw(l.heading) }, { arrive: l }]);
             ahead = { cell: l.end, heading: l.heading };
@@ -386,6 +387,8 @@ NMM.Walker = (function () {
                 const back = M.leg(c, behind).cells;
                 for (let i = 1; i < back.length; i++) { const k = key(back[i].x, back[i].y); if (walked.has(k)) break; walked.add(k); }
             }
+            // Stood where the walk stops, short of whoever is there: in the middle of the cell they filled the screen.
+            if (stopsShort(c)) { pos.x -= DX[heading] * STOP_SHORT; pos.y -= DY[heading] * STOP_SHORT; }
             visited.delete(cellKey);
             arrive({ end: c, heading: heading });
             return true;
