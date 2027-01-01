@@ -3,21 +3,16 @@
  *
  * Every screen with choices (menus, junctions) is a stationary CHOICE scan
  * through the hub's shared NarbeChoiceScanAdapter (ACCESSIBILITY.md section 4):
- *   Space, tap       move the highlight forward - on release
- *   Space, hold      scan backwards, repeating at the player's scan speed
- *   Enter, release   choose what is highlighted
- *   Auto Scan        the highlight moves by itself; Enter chooses
+ *   Scan steps forward, or backward on hold when supported.
+ *   Select chooses the highlight. Auto Scan steps forward on its own.
+ *   The Hub runtime maps the assigned switches to Space and Enter here.
  * Each loop has the hub's silent blank step, and every new screen opens with
  * nothing highlighted.
  *
- * The player walks by themselves; nothing in the game needs timing. Between
- * forks the scan is Peek and Pause with the blank step as a dead spot; a
- * character's line holds Auto Scan until
- * it has been said (Voice.sayHeld). (onIdlePress, kept from earlier: when a
- * screen has nothing to scan, any switch press can call a handler on key down
- * and its release is swallowed; nothing registers one now.) There is no hold-to-pause
- * (holding a switch must never change what a press did). Escape and a click
- * or tap on Pause also pause.
+ * The player walks automatically. Between forks the scan offers Pause,
+ * which includes Peek Map. A character's line holds Auto Scan until the
+ * reading finishes. During a conversation with nothing to scan, the story
+ * handles a switch press directly. Click or tap Pause for direct access.
  *
  * Repeating choices (the `hold` flag, kept from Build n Bash's Hold to Build)
  * are supported here but no choice in this game uses them.
@@ -48,9 +43,8 @@ NMM.Input = (function () {
     let windowActive = true;
     let highlightListener = null;
     /**
-     * While there is nothing to scan, any switch press calls this on key DOWN (unused since the
-     * walk got its own Peek / Pause scan). The release of that same press is swallowed so it never
-     * also moves or chooses in the screen it opened.
+     * When a conversation suspends the scan, main.js registers talkPress.
+     * Consume the release so the same press cannot choose on the next screen.
      */
     let idlePress = null;
     const swallow = { Enter: false, Space: false };
@@ -313,10 +307,6 @@ NMM.Input = (function () {
 
     function onKeyDown(e) {
         if (!enabled || !windowActive || document.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
-        if (e.key === 'Escape') {
-            if (!e.repeat && NMM.UI.inPlay()) { e.preventDefault(); NMM.Game.pause(); }
-            return;
-        }
         if (!isSwitchKey(e.code)) return;
         e.preventDefault();
         if (e.repeat) return;
@@ -348,26 +338,6 @@ NMM.Input = (function () {
         if (choice) choice.cancelInput();
     }
 
-    // --- game controllers: A is Enter (choose), every other button is Space (next) -------------
-
-    let padPrev = {};
-    function pollPads() {
-        let pads = [];
-        try { pads = navigator.getGamepads ? navigator.getGamepads() : []; } catch (e) { pads = []; }
-        for (const p of pads) {
-            if (!p) continue;
-            const prev = padPrev[p.index] || [];
-            const cur = p.buttons.map(b => b.pressed);
-            cur.forEach(function (down, i) {
-                if (!enabled || !windowActive || document.hidden || down === !!prev[i]) return;
-                const code = i === 0 ? 'Enter' : 'Space';
-                if (down) switchDown(code); else switchUp(code);
-            });
-            padPrev[p.index] = cur;
-        }
-        requestAnimationFrame(pollPads);
-    }
-
     // --- lifecycle ----------------------------------------------------------------------------
 
     function init() {
@@ -378,7 +348,6 @@ NMM.Input = (function () {
         window.addEventListener('blur', function () { windowActive = false; clearAll(); });
         window.addEventListener('focus', function () { windowActive = true; });
         document.addEventListener('visibilitychange', function () { if (document.hidden) clearAll(); });
-        window.addEventListener('gamepaddisconnected', function (e) { clearAll(); if (e.gamepad) delete padPrev[e.gamepad.index]; });
         if (SM() && SM().subscribe) {
             SM().subscribe(function (next) {
                 if (next.autoScan !== previousAuto && spaceHeld) {
@@ -390,7 +359,6 @@ NMM.Input = (function () {
                 syncChoice(false);
             });
         }
-        requestAnimationFrame(pollPads);
     }
 
     /** Suspend all input (used while How to Play is read aloud). */
